@@ -1,20 +1,25 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 
 import { AdminPage } from "@/components/admin/admin-page";
 import { Button } from "@/components/ui/button";
 import {
   GROUP_LABELS, INQUIRY_COUNTRIES, INQUIRY_GROUPS, INQUIRY_PRIORITIES, INQUIRY_STAGES, INQUIRY_TYPES,
-  STAGE_LABELS, inquiryCountry, type InquiryGroup, type InquiryServiceChoice, type InquiryStage,
+  STAGE_LABELS, inquiryCountry, sourceLabel, type InquiryGroup, type InquiryServiceChoice, type InquiryStage,
 } from "@/lib/inquiries";
-import { InquiryAnalytics, type Analytics } from "./inquiry-analytics";
+import { InquiryAnalytics, type Analytics, type Drill } from "./inquiry-analytics";
 import { InquiryDrawer, type InquiryRow, type TeamOption } from "./inquiry-detail";
 import { inquiryMutation, useInquiryQuery } from "./inquiry-query";
 import styles from "./conversions.module.css";
 
 const API = "/api/admin/inquiries";
 const COUNTRIES = INQUIRY_COUNTRIES.map((code) => ({ code, name: inquiryCountry(code) })).sort((a, b) => a.name.localeCompare(b.name));
+// Country names come from Intl, whose region data differs between Node and browsers
+// (e.g. "Falkland Islands"). Render the list only after hydration so the server HTML
+// and the first client render agree.
+const subscribeNever = () => () => {};
+const useHydrated = () => useSyncExternalStore(subscribeNever, () => true, () => false);
 type Results = { inquiries: InquiryRow[]; total: number; team: TeamOption[] };
 type Range = { from: string; to: string };
 const PRESETS = ["Today", "Last 7 days", "Last 30 days", "This month", "Custom"] as const;
@@ -39,7 +44,27 @@ export function ConversionsView() {
   const [moving, setMoving] = useState<string>();
   const [error, setError] = useState("");
   const [settings, showSettings] = useState(false);
+  const [drill, setDrill] = useState<Drill>();
+  const [formKey, setFormKey] = useState(0);
+  const records = useRef<HTMLElement>(null);
   const refresh = () => setRevision((value) => value + 1);
+  const hydrated = useHydrated();
+
+  /** A metric card was clicked: show exactly the records it counts. */
+  function drillInto(next: Drill) {
+    setDrill(Object.keys(next.filters).length ? next : undefined);
+    setFilters(next.filters);
+    setPage(1);
+    setFormKey((value) => value + 1); // remount the filter form so its selects show the new values
+    records.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function clearFilters() {
+    setDrill(undefined);
+    setFilters({});
+    setPage(1);
+    setFormKey((value) => value + 1);
+  }
 
   const size = view === "table" ? 20 : 40;
   const rangeQuery = new URLSearchParams(range);
@@ -54,6 +79,7 @@ export function ConversionsView() {
     event.preventDefault();
     const fields = Object.fromEntries(new FormData(event.currentTarget));
     setFilters(Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== "")) as Record<string, string>);
+    setDrill(undefined);
     setPage(1);
   }
 
@@ -74,7 +100,7 @@ export function ConversionsView() {
   }
 
   return (
-    <AdminPage eyebrow="Business" title="Leads & Conversions" description="Manage Work With Us inquiries from first contact to conversion."
+    <AdminPage eyebrow="Business" title="Leads & Conversions" description="Every lead — Work With Us and client portal — from first contact to conversion."
       action={<div className={styles.toolbar}>
         <Button variant="outline" onClick={refresh}>Refresh</Button>
         <Button variant="outline" onClick={() => showSettings((value) => !value)} aria-expanded={settings}>Reporting settings</Button>
@@ -100,11 +126,11 @@ export function ConversionsView() {
           </div>
         </section>
 
-        {analytics?.data ? <InquiryAnalytics data={analytics.data} /> : (
+        {analytics?.data ? <InquiryAnalytics data={analytics.data} onDrill={drillInto} active={drill?.label} /> : (
           <p className={styles.panel} role={analytics?.error ? "alert" : "status"}>{analytics?.error ?? "Loading conversion analytics…"}</p>
         )}
 
-        <section className={styles.panel} aria-labelledby="inquiry-records-heading">
+        <section ref={records} className={styles.panel} aria-labelledby="inquiry-records-heading" style={{ scrollMarginTop: "5rem" }}>
           <div className={styles.recordHeading}>
             <h2 id="inquiry-records-heading">Inquiry records</h2>
             <div className={styles.toolbar}>
@@ -115,20 +141,26 @@ export function ConversionsView() {
               <a className={styles.csv} href={API + "?" + new URLSearchParams({ ...filters, ...range, export: "csv" })}>Export CSV</a>
             </div>
           </div>
-          <form className={styles.toolbar} onSubmit={filter}>
+          {drill && <p className={styles.focus} role="status">
+            Showing: <strong>{drill.label}</strong>
+            <button type="button" onClick={clearFilters}>Show all inquiries</button>
+          </p>}
+          <form key={formKey} className={styles.toolbar} onSubmit={filter}>
             <label>Search<input name="q" type="search" maxLength={100} placeholder="Name, reference, or service" /></label>
-            <label>Status<select name="stage"><option value="">All statuses</option>
+            <label>Status<select name="stage" defaultValue={filters.stage ?? ""}><option value="">All statuses</option>
               {INQUIRY_STAGES.map((stage) => <option key={stage} value={stage}>{STAGE_LABELS[stage]}</option>)}</select></label>
+            <label>Source<select name="channel"><option value="">All sources</option>
+              <option value="website">Website (Work With Us)</option><option value="portal">Client portal</option></select></label>
             <label>Type<select name="type"><option value="">All types</option>{INQUIRY_TYPES.map((type) => <option key={type}>{type}</option>)}</select></label>
             <label>Priority<select name="priority"><option value="">All priorities</option>{INQUIRY_PRIORITIES.map((priority) => <option key={priority}>{priority}</option>)}</select></label>
             <label>Country<select name="country"><option value="">All countries</option>
-              {COUNTRIES.map(({ code, name }) => <option key={code} value={code}>{name}</option>)}</select></label>
-            <label>Assignee<select name="assignee"><option value="">All assignees</option><option value="unassigned">Unassigned</option>
+              {hydrated && COUNTRIES.map(({ code, name }) => <option key={code} value={code}>{name}</option>)}</select></label>
+            <label>Assignee<select name="assignee" defaultValue={filters.assignee ?? ""}><option value="">All assignees</option><option value="unassigned">Unassigned</option>
               {team.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label>
             <label>Sort<select name="sort"><option value="newest">Newest first</option><option value="oldest">Oldest first</option>
               <option value="name">Name</option><option value="followUp">Next follow-up</option></select></label>
             <Button type="submit">Apply filters</Button>
-            <Button type="reset" variant="outline" onClick={() => { setFilters({}); setPage(1); }}>Clear</Button>
+            <Button type="button" variant="outline" onClick={clearFilters}>Clear</Button>
           </form>
 
           {error && <p role="alert" className={styles.error}>{error}</p>}
@@ -159,14 +191,18 @@ function InquiryTable({ rows, inspect }: { rows: InquiryRow[]; inspect: (id: str
   return (
     <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="Inquiry table">
       <table>
-        <thead><tr>{["Reference", "Client", "Type", "Requested services", "Country", "Budget", "Status", "Priority", "Assignee", "Submitted", "Follow-up", "Actions"].map(
+        <thead><tr>{["Reference", "Client", "Source", "Type", "Requested services", "Country", "Budget", "Status", "Priority", "Assignee", "Submitted", "Follow-up", "Actions"].map(
           (label) => <th scope="col" key={label}>{label}</th>,
         )}</tr></thead>
         <tbody>{rows.map((row) => (
-          <tr key={row.id}>
-            <th scope="row">{row.reference}</th><td>{row.name}</td><td>{row.type}</td>
-            <td>{row.services.join(", ") || "—"}</td><td>{inquiryCountry(row.country)}</td>
-            <td>{row.budget === null ? "—" : row.budget.toLocaleString() + (row.currency ? " " + row.currency : "")}</td>
+          // The whole row opens the lead; the Open button stays for keyboard and screen-reader users.
+          <tr key={row.id} className={styles.clickRow} onClick={(event) => {
+            if (!(event.target as HTMLElement).closest("button, a")) inspect(row.id);
+          }}>
+            <th scope="row">{row.reference}</th><td>{row.name}</td><td>{sourceLabel(row.source)}</td><td>{row.type}</td>
+            <td>{row.services.join(", ") || row.categories.map((cat) => GROUP_LABELS[cat as InquiryGroup] ?? cat).join(", ") || "—"}</td>
+            <td>{inquiryCountry(row.country)}</td>
+            <td>{row.budget === null ? row.budgetRange ?? "—" : row.budget.toLocaleString() + (row.currency ? " " + row.currency : "")}</td>
             <td>{STAGE_LABELS[row.stage]}</td><td>{row.priority}</td><td>{row.assignee ?? "Unassigned"}</td>
             <td>{shortDate(row.createdAt)}</td><td>{shortDate(row.followUpAt)}</td>
             <td><Button type="button" size="sm" variant="outline" onClick={() => inspect(row.id)} aria-label={`Open inquiry ${row.reference}`}>Open</Button></td>
@@ -204,7 +240,7 @@ function InquiryBoard({ rows, inspect, move, moving }: {
                   event.dataTransfer.setData("text/plain", row.id);
                 }} onDragEnd={() => setTarget(undefined)}>
                   <button type="button" onClick={() => inspect(row.id)}>{row.name}</button>
-                  <p>{row.reference} · {row.type}</p>
+                  <p>{row.reference} · {row.type} · {sourceLabel(row.source)}</p>
                   <p>{inquiryCountry(row.country)} · {row.priority} priority</p>
                   <select aria-label={`Change status for ${row.reference}`} disabled={row.stage === "converted" || !!moving}
                     value={row.stage} onChange={(event) => move(row, event.currentTarget.value as InquiryStage)}>

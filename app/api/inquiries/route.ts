@@ -4,7 +4,7 @@ import { badRequest, db, json, parseBody } from "@/lib/api";
 import { inquiry, inquiryActivity, inquiryEvent, inquiryService, lead } from "@/lib/db/schema";
 import { withApiErrors } from "@/lib/http-security";
 import { GROUP_LABELS, type InquiryServiceChoice } from "@/lib/inquiries";
-import { allowPublicInquiry, loadInquiryServices } from "@/lib/inquiry-server";
+import { allowPublicInquiry, loadInquiryServices, newInquiryReference } from "@/lib/inquiry-server";
 import { inquirySubmission } from "@/lib/inquiry-validation";
 
 export const dynamic = "force-dynamic";
@@ -51,7 +51,7 @@ export const POST = withApiErrors("POST /api/inquiries", async function POST(req
   const trackedSession = viewedEvent ? sessionId : undefined;
   const categories = normalized.type === "PROJECT" ? normalized.groups : [normalized.category];
   const source = viewedEvent?.campaign?.source ?? viewedEvent?.referral ?? "Work With Us";
-  const reference = "AX-" + crypto.randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase();
+  const reference = newInquiryReference();
   const budget = "budget" in normalized ? normalized.budget ?? null : null;
   const currency = "currency" in normalized ? normalized.currency ?? null : null;
   const selectedService = selections.map(({ label }) => label).join(", ") ||

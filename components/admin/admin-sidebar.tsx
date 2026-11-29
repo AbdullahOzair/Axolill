@@ -82,7 +82,6 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     label: "Leads",
     items: [
       { href: "/admin/conversions", label: "Leads & Conversions", icon: Inbox },
-      { href: "/admin/leads", label: "Contact leads", icon: Inbox },
     ],
   },
   {

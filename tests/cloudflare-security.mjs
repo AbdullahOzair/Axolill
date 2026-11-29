@@ -336,6 +336,11 @@ const submitted = await expectStatus("/api/portal/intake", 201, {
 const leadId = (await submitted.json()).leadId;
 const lead = await expectStatus(`/api/admin/leads/${leadId}`, 200, { cookies: admin });
 const download = `/api/media/${(await lead.json()).attachments[0].r2Key}`;
+// Portal briefs join the same pipeline as Work With Us: an inquiry exists, with the files.
+const pipeline = await (await expectStatus(`/api/admin/inquiries/${leadId}`, 200, { cookies: admin })).json();
+assert.equal(pipeline.inquiry.source, "portal_intake");
+assert.equal(pipeline.inquiry.stage, "new");
+assert.equal(pipeline.attachments.length, 1);
 await expectStatus(download, 401);
 await expectStatus(download, 403, { cookies: client });
 const attachment = await expectStatus(download, 200, { cookies: admin });

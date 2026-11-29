@@ -3,6 +3,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { db, filesBucket, json } from "@/lib/api";
 import { lead, quotationPreset, quotationTemplate, service, teamMember, user } from "@/lib/db/schema";
 import { withApiErrors } from "@/lib/http-security";
+import { UNKNOWN_COUNTRY } from "@/lib/inquiries";
 import { inquireDetail } from "@/lib/inquiry-admin";
 import { loadInquirySettings } from "@/lib/inquiry-server";
 import { newQuoteInput, newQuoteLine, type QuoteSettings } from "@/lib/quotations";
@@ -35,6 +36,7 @@ export async function quotationOptions(sourceId: string | null) {
     const fallback = await database.select().from(lead).where(eq(lead.id, sourceId)).get();
     if (!fallback) throw new QuoteError("The source inquiry or lead does not exist.", 404);
     const current = source?.inquiry;
+    const knownCountry = current?.country && current.country !== UNKNOWN_COUNTRY ? current.country : null;
     const linked = (current?.convertedClientId ?? fallback.clientId) ?
       clients.find(c => c.id === (current?.convertedClientId ?? fallback.clientId)) :
       clients.find(c => c.email.toLowerCase() === fallback.email.toLowerCase());
@@ -44,8 +46,8 @@ export async function quotationOptions(sourceId: string | null) {
     input.createClient = !linked;
     input.client = { ...input.client, name: linked?.name ?? fallback.name, email: linked?.email ?? fallback.email,
       company: linked?.company ?? fallback.company ?? "", phone: linked?.phone ?? current?.phone ?? "",
-      country: current?.country ?? enquirySettings.domesticCountry,
-      region: current?.country && current.country !== enquirySettings.domesticCountry ? "international" : "national" };
+      country: knownCountry ?? enquirySettings.domesticCountry,
+      region: knownCountry && knownCountry !== enquirySettings.domesticCountry ? "international" : "national" };
     input.title = current?.title || "";
     input.description = [fallback.message, current?.objectives, current?.situation].filter(Boolean).join("\n\n").slice(0, 2400);
     input.timeline = current?.timeline ?? "";

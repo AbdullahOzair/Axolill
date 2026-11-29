@@ -134,13 +134,21 @@ anonymously from the marketing site or by a signed-in client from the portal.
 | budgetRange | string                                                     | e.g. `$5k–$10k`                            |
 | message     | string                                                     | free-text inquiry                          |
 | wantsCall   | boolean                                                    | default `false`; client requested a call   |
-| status      | `new` \| `contacted` \| `qualified` \| `won` \| `lost`     | sales pipeline stage                       |
-| source      | string                                                     | where the lead came from                   |
+| status      | `new` \| `contacted` \| `qualified` \| `won` \| `lost`     | coarse mirror of `Inquiry.stage`, kept in sync by the pipeline |
+| source      | string                                                     | `portal_intake` for client-portal briefs, otherwise a campaign/referral or `Work With Us` |
 
 **Relationships**
 - Each **Lead** optionally belongs to one **User** (client) via `clientId`.
+- Each **Lead** has exactly one **Inquiry** (`Inquiry.id → Lead.id`) — see below.
 - One **Lead** has many **Meetings** (`Meeting.leadId → Lead.id`).
 - One **Lead** has many **LeadAttachments** (`LeadAttachment.leadId → Lead.id`).
+
+> **One pipeline.** Every lead — Work With Us, client portal, contact form — is created
+> together with its `inquiry` row and is worked in **Leads & Conversions**
+> (`/admin/conversions`). Stage changes go through the inquiry (`Inquiry.stage`), which
+> updates `Lead.status`; don't write `Lead.status` directly. Migration
+> `0012_unified_lead_pipeline` backfilled inquiries for leads created before this rule.
+> Leads that don't collect a country store `ZZ` (unknown) in `Inquiry.country`.
 
 ---
 

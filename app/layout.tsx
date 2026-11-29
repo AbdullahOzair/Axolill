@@ -3,6 +3,7 @@ import { Inter, Poppins } from "next/font/google";
 import "./globals.css";
 
 import { ThemeProvider } from "@/components/theme-provider";
+import { THEME_SCRIPT } from "@/lib/theme-script";
 import { Toaster } from "@/components/ui/sonner";
 
 const inter = Inter({
@@ -63,6 +64,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body className={`${inter.variable} ${poppins.variable} antialiased`}>
         {/*
           Chrome lives in the route-group layouts, not here:
