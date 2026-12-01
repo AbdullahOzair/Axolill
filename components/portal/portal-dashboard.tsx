@@ -254,6 +254,8 @@ export function PortalDashboard({ user }: { user: PortalUser }) {
   }
 
   const project = data.project;
+  // A client with several projects sees the selected project's calls, plus any not tied to a project.
+  const projectMeetings = project ? data.meetings.filter((m) => !m.projectId || m.projectId === project.id) : data.meetings;
   const hasRequests = data.requests.length > 0;
   // New clients see the brief form straight away; everyone else opens it on demand.
   const showForm = formOpen || (!project && !hasRequests);
@@ -281,11 +283,11 @@ export function PortalDashboard({ user }: { user: PortalUser }) {
 
           {project ? (
             <>
-              <AttentionList milestones={data.milestones} invoices={data.invoices} meetings={data.meetings} />
+              <AttentionList milestones={data.milestones} invoices={data.invoices} meetings={projectMeetings} />
               <ProjectSummaryMobile project={project} milestones={data.milestones} />
               <StageProgress project={project} />
               <MilestoneChecklist milestones={data.milestones} onSetStatus={setStatus} pendingId={pendingId} />
-              <MeetingList meetings={data.meetings} onChanged={reload} onBook={() => setBookingOpen(true)} />
+              <MeetingList meetings={projectMeetings} onChanged={reload} onBook={() => setBookingOpen(true)} />
               <FileList projectId={project.id} files={data.files} milestones={data.milestones} />
               <InvoiceList invoices={data.invoices} />
               {hasRequests && <RequestsPanel requests={data.requests} onNew={showForm ? undefined : openForm} highlightNewest={justSent} />}

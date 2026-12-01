@@ -557,7 +557,7 @@ export function IntakeForm({
 
               {current.id === "package" && (
                 <fieldset id="intake-package" tabIndex={-1} aria-label="Package" aria-describedby={describedBy("packageName")} className="space-y-3 outline-none">
-                  <div className="grid grid-cols-2 items-start gap-2 sm:gap-2.5 xl:grid-cols-4">
+                  <div className="grid grid-cols-1 items-start gap-2 min-[22.5rem]:grid-cols-2 sm:gap-2.5 xl:grid-cols-4">
                     {PRICING_TIERS.map((tier) => (
                       <PackageOption
                         key={tier.name}
