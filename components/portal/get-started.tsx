@@ -2,57 +2,38 @@
 
 import * as React from "react";
 import {
-  Activity,
+  ArrowLeft,
   ArrowRight,
   BarChart3,
   Bot,
   CalendarCheck,
   Check,
-  CheckCircle2,
+  ChevronDown,
   Cloud,
   FileCheck,
+  Handshake,
   ListChecks,
   Loader2,
   Paperclip,
-  Receipt,
+  Pencil,
+  Plus,
   ReceiptText,
+  Send,
   ShoppingCart,
   Smartphone,
   Sparkles,
   Upload,
-  Video,
   X,
 } from "lucide-react";
-import {
-  AnimatePresence,
-  motion,
-  useReducedMotion,
-  useScroll,
-  useSpring,
-} from "framer-motion";
 
-import { PRICING_TIERS, type PricingTier } from "@/lib/pricing-tiers";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+
+import { PRICING_TIERS } from "@/lib/pricing-tiers";
 import { cn } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 
 /* ─────────────────────────── constants ─────────────────────────── */
@@ -67,52 +48,27 @@ const PROJECT_TYPES = [
   "Other",
 ] as const;
 
+const OPEN_BUDGET = "Open to discuss";
+/** The client's own budget, in PKR. The price itself is quoted on their requirements. */
 const BUDGET_RANGES = [
-  "Under $5k",
-  "$5k – $10k",
-  "$10k – $25k",
-  "$25k – $50k",
-  "$50k+",
+  "Under Rs 1 lakh",
+  "Rs 1 – 3 lakh",
+  "Rs 3 – 7 lakh",
+  "Rs 7 – 15 lakh",
+  "Rs 15 lakh+",
+  OPEN_BUDGET,
 ] as const;
+const NEGOTIABLE = " · negotiable";
 
-const TIMELINES = [
-  "ASAP",
-  "4–6 weeks",
-  "8–12 weeks",
-  "3–6 months",
-  "Flexible",
-] as const;
+const TIMELINES = ["ASAP", "4–6 weeks", "8–12 weeks", "3–6 months", "Flexible"] as const;
 
-const VALUE_PROPS = [
-  {
-    title: "Live status tracking",
-    description: "See exactly where your build stands at every stage.",
-    icon: Activity,
-  },
-  {
-    title: "Milestone approvals",
-    description:
-      "Review deliverables and sign off — or request changes — in one click.",
-    icon: ListChecks,
-  },
-  {
-    title: "Secure file sharing",
-    description: "All project assets in a private, client-only space.",
-    icon: Paperclip,
-  },
-  {
-    title: "Invoicing in one place",
-    description:
-      "Track quotes, invoices, and payments without chasing email threads.",
-    icon: Receipt,
-  },
-  {
-    title: "Book a call anytime",
-    description:
-      "Request a Google Meet when you need to talk — we confirm the slot here.",
-    icon: Video,
-  },
-] as const;
+/** Same limits the API enforces (app/api/portal/intake/route.ts). */
+const MAX_FILES = 8;
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
+const MAX_TOTAL_BYTES = 30 * 1024 * 1024;
+
+const NOT_SURE = "Not sure yet";
+const DRAFT_KEY = "axonill:intake-draft:v1";
 
 /* ─────────────────────── quick-start templates ─────────────────── */
 
@@ -128,7 +84,7 @@ type QuickTemplate = {
 const QUICK_TEMPLATES: QuickTemplate[] = [
   {
     id: "business-website",
-    label: "Business Website",
+    label: "Business website",
     icon: Cloud,
     projectType: "Web Development",
     description:
@@ -143,7 +99,7 @@ const QUICK_TEMPLATES: QuickTemplate[] = [
   },
   {
     id: "mobile-app",
-    label: "Mobile App",
+    label: "Mobile app",
     icon: Smartphone,
     projectType: "Mobile Apps",
     description:
@@ -158,7 +114,7 @@ const QUICK_TEMPLATES: QuickTemplate[] = [
   },
   {
     id: "ecommerce",
-    label: "E-commerce Store",
+    label: "Online store",
     icon: ShoppingCart,
     projectType: "Web Development",
     description:
@@ -173,7 +129,7 @@ const QUICK_TEMPLATES: QuickTemplate[] = [
   },
   {
     id: "ai-automation",
-    label: "AI Automation",
+    label: "AI automation",
     icon: Bot,
     projectType: "AI",
     description:
@@ -188,7 +144,7 @@ const QUICK_TEMPLATES: QuickTemplate[] = [
   },
   {
     id: "dashboard-analytics",
-    label: "Dashboard & Analytics",
+    label: "Dashboard",
     icon: BarChart3,
     projectType: "Data Analytics",
     description:
@@ -206,16 +162,23 @@ const QUICK_TEMPLATES: QuickTemplate[] = [
 /* ────────────────────────── form types ─────────────────────────── */
 
 type IntakeForm = {
+  packageName: string;
   projectName: string;
   projectType: string;
   description: string;
-  features: string[];      // chip array
+  features: string[];
   budgetRange: string;
   timeline: string;
   wantsCall: boolean;
+  /** "My budget is flexible" — sent with the budget so the team knows it's negotiable. */
+  budgetFlexible: boolean;
 };
 
+type Field = keyof IntakeForm | "files";
+type Errors = Partial<Record<Field, string>>;
+
 const EMPTY_FORM: IntakeForm = {
+  packageName: "",
   projectName: "",
   projectType: "",
   description: "",
@@ -223,7 +186,49 @@ const EMPTY_FORM: IntakeForm = {
   budgetRange: "",
   timeline: "",
   wantsCall: false,
+  budgetFlexible: false,
 };
+
+/** Field → the element to focus when it has an error, in on-screen order. */
+const FIELD_ORDER: [Field, string][] = [
+  ["packageName", "intake-package"],
+  ["projectName", "intake-name"],
+  ["projectType", "intake-type"],
+  ["description", "intake-description"],
+  ["budgetRange", "intake-budget"],
+  ["timeline", "intake-timeline"],
+  ["files", "intake-files"],
+];
+
+/** The wizard: one small decision per screen, then a review before sending. */
+const STEPS: { id: string; title: string; subtitle: string; fields: Field[] }[] = [
+  { id: "package", title: "Choose a package", subtitle: "Pick the closest fit — not sure? Choose “Not sure yet”. Prices are quoted on your requirements.", fields: ["packageName"] },
+  { id: "basics", title: "What are we building?", subtitle: "A name and the kind of project. An example can fill in the rest.", fields: ["projectName", "projectType"] },
+  { id: "details", title: "Tell us more", subtitle: "Who it's for, what it should do, and what success looks like.", fields: ["description"] },
+  { id: "budget", title: "Budget & timing", subtitle: "A rough idea is fine. We'll shape the scope and quote around it.", fields: ["budgetRange", "timeline"] },
+  { id: "extras", title: "Files & a call", subtitle: "Both optional. Share references, or ask for an intro call.", fields: ["files"] },
+  { id: "review", title: "Review & send", subtitle: "Check everything looks right. You can edit any part.", fields: [] },
+];
+const LAST = STEPS.length - 1;
+
+function validate(form: IntakeForm, files: File[]): Errors {
+  const errors: Errors = {};
+  if (!form.packageName) errors.packageName = "Choose a package, or pick “Not sure yet”.";
+  if (!form.projectName.trim()) errors.projectName = "Give your project a short name.";
+  if (!form.projectType) errors.projectType = "Pick the type that fits best.";
+  if (!form.description.trim()) errors.description = "Tell us a little about what you want to build.";
+  if (!form.budgetRange) errors.budgetRange = "Pick a budget range.";
+  if (!form.timeline) errors.timeline = "Pick a timeline.";
+  const total = files.reduce((sum, file) => sum + file.size, 0);
+  if (files.length > MAX_FILES) errors.files = `Attach up to ${MAX_FILES} files.`;
+  else if (files.some((file) => file.size > MAX_FILE_BYTES)) errors.files = "Each file must be 25 MB or smaller.";
+  else if (total > MAX_TOTAL_BYTES) errors.files = "Attachments can be 30 MB in total.";
+  return errors;
+}
+
+/** Errors that belong to one step. */
+const stepErrors = (errors: Errors, step: number): Errors =>
+  Object.fromEntries(Object.entries(errors).filter(([field]) => STEPS[step].fields.includes(field as Field)));
 
 /* ─────────────────────────── helpers ───────────────────────────── */
 
@@ -233,56 +238,125 @@ function fmtFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/* ═══════════════════════ GetStarted (root) ══════════════════════ */
+type Draft = { form: IntakeForm; template: string | null; step: number };
 
-export function GetStarted() {
-  const reduce = useReducedMotion();
-  const intakeRef = React.useRef<HTMLElement>(null);
+/**
+ * The form only renders in the browser (the portal loads its data client-side and
+ * shows skeletons first), so reading the saved draft in the initializer is safe.
+ */
+function loadDraft(): Draft {
+  try {
+    const raw = window.localStorage.getItem(DRAFT_KEY);
+    if (!raw) return { form: EMPTY_FORM, template: null, step: 0 };
+    const saved = JSON.parse(raw) as Partial<Draft> & { form?: Partial<IntakeForm> };
+    const step = Number.isInteger(saved.step) ? Math.min(Math.max(saved.step as number, 0), LAST) : 0;
+    const form = { ...EMPTY_FORM, ...saved.form };
+    // Drafts from before the PKR switch hold a dollar range: make the client pick again.
+    if (!(BUDGET_RANGES as readonly string[]).includes(form.budgetRange)) form.budgetRange = "";
+    return { form, template: saved.template ?? null, step };
+  } catch {
+    return { form: EMPTY_FORM, template: null, step: 0 };
+  }
+}
 
-  const [selectedTier, setSelectedTier] = React.useState<string | null>(null);
-  const [activeTemplate, setActiveTemplate] = React.useState<string | null>(null);
-  const [form, setForm] = React.useState<IntakeForm>(EMPTY_FORM);
+const isEmpty = (form: IntakeForm) =>
+  !form.projectName && !form.description && !form.features.length && !form.packageName &&
+  !form.projectType && !form.budgetRange && !form.timeline;
+
+/* ═══════════════════════ IntakeForm (root) ══════════════════════ */
+
+/**
+ * "Tell us about your project" — the client-portal brief, as a step-by-step wizard.
+ * Submits to /api/portal/intake, which also puts it in the admin Leads & Conversions
+ * pipeline.
+ */
+export function IntakeForm({
+  onSubmitted,
+  onCancel,
+  className,
+}: {
+  /** Called after a successful submit (the parent refreshes "Your requests"). */
+  onSubmitted: () => void;
+  /** Shown as a "Cancel" button when the form was opened on demand. */
+  onCancel?: () => void;
+  className?: string;
+}) {
+  const reduceMotion = useReducedMotion();
+  const [initial] = React.useState(loadDraft);
+  const [form, setForm] = React.useState<IntakeForm>(initial.form);
+  const [activeTemplate, setActiveTemplate] = React.useState<string | null>(initial.template);
+  const [step, setStep] = React.useState(initial.step);
+  // The furthest step reached, so the progress bar can jump back to any visited step.
+  const [reached, setReached] = React.useState(initial.step);
+  const [direction, setDirection] = React.useState(1);
   const [files, setFiles] = React.useState<File[]>([]);
-  const [status, setStatus] = React.useState<"idle" | "submitting" | "success">("idle");
-  const [error, setError] = React.useState<string | null>(null);
-
-  const tier = PRICING_TIERS.find((t) => t.name === selectedTier) ?? null;
-
-  /* ── tier selection ── */
-  function selectTier(name: string) {
-    setSelectedTier(name);
-  }
-
-  function scrollToIntake(name: string) {
-    setSelectedTier(name);
-    requestAnimationFrame(() => {
-      intakeRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
-  }
-
-  /* ── template selection ── */
-  function applyTemplate(tpl: QuickTemplate) {
-    const next = activeTemplate === tpl.id ? null : tpl.id;
-    setActiveTemplate(next);
-    if (next) {
-      setForm((prev) => ({
-        ...prev,
-        projectType: tpl.projectType,
-        description: tpl.description,
-        features: [...tpl.features],
-      }));
+  const [errors, setErrors] = React.useState<Errors>({});
+  const [submitError, setSubmitError] = React.useState<string | null>(null);
+  const [submitting, setSubmitting] = React.useState(false);
+  const [restored, setRestored] = React.useState(() => !isEmpty(initial.form));
+  const submitted = React.useRef(false);
+  // "Open to discuss" already says it; the flexible flag only qualifies a range.
+  const flexible = form.budgetFlexible && form.budgetRange !== OPEN_BUDGET;
+  const rootRef = React.useRef<HTMLElement>(null);
+  const firstRender = React.useRef(true);
+  // Set when the client changes step; the next step's heading takes focus as it mounts
+  // (after the exit animation), so keyboard and screen-reader users land on the new question.
+  const focusNextHeading = React.useRef(false);
+  const headingRef = React.useCallback((el: HTMLHeadingElement | null) => {
+    if (el && focusNextHeading.current) {
+      focusNextHeading.current = false;
+      el.focus({ preventScroll: true });
     }
-  }
+  }, []);
 
-  /* ── generic field update ── */
-  function updateField<K extends keyof IntakeForm>(key: K, value: IntakeForm[K]) {
+  // Keep a draft (and the step) so a refresh or a closed tab doesn't lose the brief. Files can't be kept.
+  React.useEffect(() => {
+    if (submitted.current) return;
+    try {
+      if (isEmpty(form)) window.localStorage.removeItem(DRAFT_KEY);
+      else window.localStorage.setItem(DRAFT_KEY, JSON.stringify({ form, template: activeTemplate, step }));
+    } catch {
+      // Private mode or storage full — drafts are a convenience only.
+    }
+  }, [form, activeTemplate, step]);
+
+  // On every step change, bring the top of the wizard back into view if it scrolled away
+  // (120px clears the navbar plus the mobile section nav).
+  React.useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false;
+      return;
+    }
+    const top = rootRef.current?.getBoundingClientRect().top ?? 0;
+    if (top < 120) rootRef.current?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+  }, [step, reduceMotion]);
+
+  function update<K extends keyof IntakeForm>(key: K, value: IntakeForm[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
+    if (errors[key]) setErrors((prev) => ({ ...prev, [key]: undefined }));
   }
 
-  /* ── feature chips ── */
+  /** Templates fill the brief, but never overwrite a description the client wrote. */
+  function applyTemplate(tpl: QuickTemplate) {
+    if (activeTemplate === tpl.id) {
+      setActiveTemplate(null);
+      return;
+    }
+    const previous = QUICK_TEMPLATES.find((t) => t.id === activeTemplate);
+    const ownText = form.description.trim() && form.description !== previous?.description;
+    setActiveTemplate(tpl.id);
+    setForm((prev) => ({
+      ...prev,
+      projectType: tpl.projectType,
+      description: ownText ? prev.description : tpl.description,
+      features: [...new Set([...prev.features.filter((f) => !previous?.features.includes(f)), ...tpl.features])],
+    }));
+    setErrors((prev) => ({ ...prev, projectType: undefined, description: undefined }));
+  }
+
   function addFeature(tag: string) {
-    const trimmed = tag.trim();
-    if (!trimmed || form.features.includes(trimmed)) return;
+    const trimmed = tag.trim().slice(0, 200);
+    if (!trimmed || form.features.includes(trimmed) || form.features.length >= 50) return;
     setForm((prev) => ({ ...prev, features: [...prev.features, trimmed] }));
   }
 
@@ -290,46 +364,86 @@ export function GetStarted() {
     setForm((prev) => ({ ...prev, features: prev.features.filter((f) => f !== tag) }));
   }
 
-  /* ── files ── */
   function mergeFiles(incoming: File[]) {
     setFiles((prev) => {
       const existing = new Set(prev.map((f) => f.name + f.size));
       return [...prev, ...incoming.filter((f) => !existing.has(f.name + f.size))];
     });
-  }
-
-  function onFilesChange(event: React.ChangeEvent<HTMLInputElement>) {
-    const picked = event.target.files;
-    if (!picked?.length) return;
-    mergeFiles(Array.from(picked));
-    event.target.value = "";
+    setErrors((prev) => ({ ...prev, files: undefined }));
   }
 
   function removeFile(index: number) {
     setFiles((prev) => prev.filter((_, i) => i !== index));
+    setErrors((prev) => ({ ...prev, files: undefined }));
   }
 
-  /* ── submit ── */
-  async function submitIntake(event: React.FormEvent) {
+  function clearForm() {
+    setForm(EMPTY_FORM);
+    setActiveTemplate(null);
+    setFiles([]);
+    setErrors({});
+    setSubmitError(null);
+    setRestored(false);
+    setStep(0);
+    setReached(0);
+  }
+
+  /** Show a step's errors and focus the first one. Returns true when the step is valid. */
+  function check(target: number) {
+    const found = stepErrors(validate(form, files), target);
+    setErrors((prev) => ({ ...prev, ...found }));
+    const first = FIELD_ORDER.find(([field]) => found[field]);
+    if (!first) return true;
+    requestAnimationFrame(() => {
+      const el = document.getElementById(first[1]);
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+      el?.focus({ preventScroll: true });
+    });
+    return false;
+  }
+
+  function goToStep(target: number) {
+    if (target === step) return;
+    focusNextHeading.current = true;
+    setSubmitError(null);
+    setDirection(target > step ? 1 : -1);
+    setStep(target);
+    setReached((prev) => Math.max(prev, target));
+  }
+
+  function next() {
+    if (!check(step)) return;
+    goToStep(Math.min(step + 1, LAST));
+  }
+
+  /** From the review, jump to the first step that still has a problem (e.g. a stale draft). */
+  function firstInvalidStep() {
+    const all = validate(form, files);
+    return STEPS.findIndex((_, i) => Object.keys(stepErrors(all, i)).length > 0);
+  }
+
+  async function onFormSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (!selectedTier) return setError("Pick a package above to continue.");
-    if (!form.projectName.trim()) return setError("Give your project a name.");
-    if (!form.projectType) return setError("Select a project type.");
-    if (!form.description.trim()) return setError("Tell us about the project.");
-    if (!form.budgetRange) return setError("Select a budget range.");
-    if (!form.timeline) return setError("Select a timeline.");
+    if (step < LAST) return next(); // Enter in a field = Next
+    if (submitting) return;
 
-    setStatus("submitting");
-    setError(null);
+    const broken = firstInvalidStep();
+    if (broken !== -1) {
+      goToStep(broken);
+      requestAnimationFrame(() => check(broken));
+      return;
+    }
 
+    setSubmitting(true);
+    setSubmitError(null);
     const body = new FormData();
     body.append("projectName", form.projectName.trim());
     body.append("projectType", form.projectType);
     body.append("description", form.description.trim());
     body.append("features", JSON.stringify(form.features));
-    body.append("budgetRange", form.budgetRange);
+    body.append("budgetRange", form.budgetRange + (flexible ? NEGOTIABLE : ""));
     body.append("timeline", form.timeline);
-    body.append("packageName", selectedTier);
+    if (form.packageName !== NOT_SURE) body.append("packageName", form.packageName);
     body.append("wantsCall", String(form.wantsCall));
     for (const file of files) body.append("files", file);
 
@@ -337,408 +451,554 @@ export function GetStarted() {
       const res = await fetch("/api/portal/intake", { method: "POST", body });
       if (!res.ok) {
         const payload = (await res.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(payload?.error ?? "Could not submit your intake.");
+        throw new Error(payload?.error ?? "We couldn't send your brief. Please try again.");
       }
-      setStatus("success");
+      submitted.current = true;
+      try { window.localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ }
+      onSubmitted();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong.");
-      setStatus("idle");
+      setSubmitError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+    } finally {
+      setSubmitting(false);
     }
   }
 
-  /* ── success screen ── */
-  if (status === "success") {
-    return (
-      <section className="rounded-2xl border border-success/30 bg-success/5 p-8 text-center shadow-sm backdrop-blur sm:p-10">
-        <span className="mx-auto grid size-14 place-items-center rounded-full bg-success/10 text-success">
-          <CheckCircle2 className="size-7" />
-        </span>
-        <h2 className="mt-5 font-heading text-2xl font-semibold tracking-tight">
-          Thanks — we&apos;ve got your brief
-        </h2>
-        <p className="mx-auto mt-2 max-w-md text-sm text-pretty text-muted-foreground">
-          We&apos;ll review it and get back to you within{" "}
-          <strong className="text-foreground">1 business day</strong>. Feel free
-          to book a call in the meantime.
-        </p>
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-          <a
-            href="/portal/book"
-            className={cn(
-              buttonVariants({ variant: "default" }),
-              "group relative overflow-hidden"
-            )}
-          >
-            <span className="absolute inset-0 button-hover-gradient opacity-0 transition-opacity duration-200 group-hover:opacity-100" />
-            <span className="relative z-10 flex items-center gap-2">
-              <Video className="size-4" />
-              Book a Google Meet
-            </span>
-          </a>
-          <a
-            href="/portal"
-            className={buttonVariants({ variant: "outline" })}
-          >
-            Back to portal
-          </a>
-        </div>
-      </section>
-    );
-  }
+  const describedBy = (field: Field, hint?: string) =>
+    [hint, errors[field] ? `${FIELD_ORDER.find(([f]) => f === field)?.[1]}-error` : null].filter(Boolean).join(" ") || undefined;
 
-  /* ── main view ── */
+  const current = STEPS[step];
+  const slide = reduceMotion ? 0 : 24;
+
   return (
-    <div className="space-y-10">
-      {/* ── Value proposition ───────────────────────────────── */}
-      <section className="rounded-2xl border border-border/60 bg-background/60 p-6 shadow-sm backdrop-blur transition-shadow duration-200 hover:shadow-md sm:p-8">
-        <p className="text-xs font-medium tracking-wider text-brand-secondary uppercase dark:text-blue-400">
-          Client portal
-        </p>
-        <h2 className="mt-3 font-heading text-2xl font-bold tracking-tight text-balance sm:text-3xl">
-          Your project, fully transparent
-        </h2>
-        <p className="mt-3 max-w-2xl text-sm text-pretty text-muted-foreground sm:text-base">
-          Everything you need to stay in the loop — from first kickoff to final
-          invoice — lives here. No more digging through email threads.
-        </p>
-
-        <ul className="mt-8 grid gap-4 sm:grid-cols-2">
-          {VALUE_PROPS.map(({ title, description, icon: Icon }) => (
-            <li
-              key={title}
-              className="flex gap-3 rounded-xl border border-border/50 bg-background/40 p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-brand-secondary/30 hover:shadow-md"
-            >
-              <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-brand-secondary/10 to-accent-cyan/10 text-brand-secondary ring-1 ring-brand-secondary/15 dark:text-blue-400">
-                <Icon className="size-4.5" />
-              </span>
-              <div className="min-w-0">
-                <p className="font-heading text-sm font-semibold">{title}</p>
-                <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      {/* ── Pricing ─────────────────────────────────────────── */}
-      <section className="space-y-6">
-        <div>
-          <h3 className="font-heading text-xl font-semibold tracking-tight sm:text-2xl">
-            Simple, transparent pricing
-          </h3>
-          <p className="mt-2 max-w-2xl text-sm text-muted-foreground sm:text-base">
-            Pick the engagement that fits where you are — every tier is a fixed,
-            upfront quote with no surprises.
+    <section
+      ref={rootRef}
+      id="intake-form"
+      aria-labelledby="intake-heading"
+      className={cn(
+        "scroll-mt-32 rounded-2xl border border-border/60 bg-background/60 shadow-sm backdrop-blur lg:scroll-mt-24",
+        className
+      )}
+    >
+      {/* Header + progress */}
+      <div className="p-4 pb-0 sm:p-8 sm:pb-0">
+        <div className="flex items-start justify-between gap-3">
+          <p id="intake-heading" className="text-sm font-medium text-muted-foreground">
+            New project brief · <span className="text-foreground">Step {step + 1} of {STEPS.length}</span>
           </p>
+          {onCancel && (
+            <Button type="button" variant="ghost" size="sm" onClick={onCancel} disabled={submitting} className="-mt-1.5 -mr-2">
+              Cancel
+            </Button>
+          )}
         </div>
+        <ol className="mt-3 grid gap-1.5" style={{ gridTemplateColumns: `repeat(${STEPS.length}, minmax(0, 1fr))` }} aria-label="Brief steps">
+          {STEPS.map((s, i) => {
+            const state = i < step ? "done" : i === step ? "current" : "todo";
+            const canJump = i <= reached && i !== step && !submitting;
+            return (
+              <li key={s.id} className="min-w-0">
+                <button
+                  type="button"
+                  onClick={() => canJump && goToStep(i)}
+                  disabled={!canJump}
+                  aria-current={state === "current" ? "step" : undefined}
+                  aria-label={`Step ${i + 1}: ${s.title}${state === "done" ? " (done)" : ""}`}
+                  className="group block w-full py-1 text-left disabled:cursor-default"
+                >
+                  <span
+                    className={cn(
+                      "block h-1.5 rounded-full transition-colors",
+                      state === "todo" ? (i <= reached ? "bg-brand-secondary/40" : "bg-secondary") : "bg-brand-secondary",
+                      canJump && "group-hover:bg-brand-secondary/70"
+                    )}
+                  />
+                  <span
+                    className={cn(
+                      "mt-1.5 hidden truncate text-xs md:block",
+                      state === "current" ? "font-medium text-foreground" : "text-muted-foreground"
+                    )}
+                  >
+                    {s.title}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
 
-        <div className="grid items-stretch gap-5 lg:grid-cols-3 lg:gap-6">
-          {PRICING_TIERS.map((t) => (
-            <SelectableTierCard
-              key={t.name}
-              tier={t}
-              selected={selectedTier === t.name}
-              onSelect={() => selectTier(t.name)}
-              onGetStarted={() => scrollToIntake(t.name)}
-              reduceMotion={reduce}
-            />
-          ))}
-        </div>
-      </section>
+        {restored && (
+          <p className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-muted/60 px-3 py-2 text-sm text-muted-foreground">
+            Welcome back — we kept your unfinished brief.
+            <button type="button" onClick={clearForm} className="font-medium text-foreground underline underline-offset-4">
+              Start over
+            </button>
+          </p>
+        )}
+      </div>
 
-      {/* ── Portal promise strip ─────────────────────────────── */}
-      <PortalPromiseStrip />
+      <form onSubmit={onFormSubmit} noValidate>
+        <div className="overflow-hidden p-4 sm:p-8">
+          <AnimatePresence mode="wait" initial={false} custom={direction}>
+            <motion.div
+              key={current.id}
+              custom={direction}
+              initial={{ opacity: 0, x: direction * slide }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -direction * slide }}
+              transition={{ duration: reduceMotion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}
+              className="space-y-6"
+            >
+              <div>
+                <h2 ref={headingRef} tabIndex={-1} className="font-heading text-xl font-semibold tracking-tight outline-none sm:text-2xl">
+                  {current.title}
+                </h2>
+                <p className="mt-1 text-sm text-pretty text-muted-foreground">{current.subtitle}</p>
+              </div>
 
-      {/* ── Intake form ─────────────────────────────────────── */}
-      <section
-        ref={intakeRef}
-        id="intake-form"
-        className="scroll-mt-24 rounded-2xl border border-border/60 bg-background/60 p-6 shadow-sm backdrop-blur sm:p-8"
-      >
-        {/* Header */}
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h3 className="font-heading text-xl font-semibold tracking-tight">
-              Tell us about your project
-            </h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Share a brief and any reference files — we&apos;ll take it from here.
+              {current.id === "package" && (
+                <fieldset id="intake-package" tabIndex={-1} aria-label="Package" aria-describedby={describedBy("packageName")} className="space-y-3 outline-none">
+                  <div className="grid grid-cols-2 items-start gap-2 sm:gap-2.5 xl:grid-cols-4">
+                    {PRICING_TIERS.map((tier) => (
+                      <PackageOption
+                        key={tier.name}
+                        name={tier.name}
+                        price={tier.price + (tier.cadence ? ` ${tier.cadence}` : "")}
+                        description={tier.description}
+                        features={tier.features}
+                        featured={tier.featured}
+                        checked={form.packageName === tier.name}
+                        onChange={() => update("packageName", tier.name)}
+                        disabled={submitting}
+                      />
+                    ))}
+                    <PackageOption
+                      name={NOT_SURE}
+                      price="We'll recommend one"
+                      description="Describe the project and we'll suggest the right fit."
+                      checked={form.packageName === NOT_SURE}
+                      onChange={() => update("packageName", NOT_SURE)}
+                      disabled={submitting}
+                    />
+                  </div>
+                  <FieldError id="intake-package-error" message={errors.packageName} />
+                  <p className="flex gap-2 rounded-lg bg-brand-secondary/5 p-3 text-sm text-pretty text-muted-foreground ring-1 ring-brand-secondary/15">
+                    <Handshake className="mt-0.5 size-4 shrink-0 text-brand-secondary dark:text-blue-400" />
+                    <span>
+                      <span className="font-medium text-foreground">No fixed price lists.</span> We quote every project in PKR on
+                      the features and changes you ask for, and agree the price with you before any work starts.
+                    </span>
+                  </p>
+                </fieldset>
+              )}
+
+              {current.id === "basics" && (
+                <>
+                  <div>
+                    <p className="mb-2 text-sm font-medium">Start from an example <span className="font-normal text-muted-foreground">(optional)</span></p>
+                    <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+                      {QUICK_TEMPLATES.map((tpl) => {
+                        const Icon = tpl.icon;
+                        const active = activeTemplate === tpl.id;
+                        return (
+                          <button
+                            key={tpl.id}
+                            type="button"
+                            onClick={() => applyTemplate(tpl)}
+                            disabled={submitting}
+                            aria-pressed={active}
+                            className={cn(
+                              "flex min-h-11 items-center gap-2 rounded-xl border px-3.5 py-2 text-left text-sm font-medium transition-colors sm:rounded-full",
+                              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+                              "disabled:pointer-events-none disabled:opacity-50",
+                              active
+                                ? "border-brand-secondary/70 bg-brand-secondary/10 text-brand-secondary dark:text-blue-400"
+                                : "border-border/70 bg-background/50 hover:border-brand-secondary/40"
+                            )}
+                          >
+                            <Icon className="size-4 shrink-0" />
+                            <span className="min-w-0 flex-1">{tpl.label}</span>
+                            {active && <Check className="size-3.5 shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {activeTemplate && (
+                      <p className="mt-2 text-xs text-muted-foreground">Example applied — you can change anything on the next step.</p>
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="intake-name">Project name</Label>
+                    <Input
+                      id="intake-name"
+                      value={form.projectName}
+                      onChange={(e) => update("projectName", e.target.value)}
+                      placeholder="e.g. Bakery online store"
+                      maxLength={200}
+                      autoComplete="off"
+                      enterKeyHint="next"
+                      aria-invalid={!!errors.projectName}
+                      aria-describedby={describedBy("projectName")}
+                      disabled={submitting}
+                      className="h-11 sm:h-10"
+                    />
+                    <FieldError id="intake-name-error" message={errors.projectName} />
+                  </div>
+
+                  <ChoicePills
+                    id="intake-type"
+                    label="Project type"
+                    name="projectType"
+                    options={PROJECT_TYPES}
+                    value={form.projectType}
+                    onChange={(value) => update("projectType", value)}
+                    error={errors.projectType}
+                    disabled={submitting}
+                  />
+                </>
+              )}
+
+              {current.id === "details" && (
+                <>
+                  <div className="space-y-2">
+                    <Label htmlFor="intake-description">What do you want to build?</Label>
+                    <Textarea
+                      id="intake-description"
+                      value={form.description}
+                      onChange={(e) => update("description", e.target.value)}
+                      placeholder="e.g. Customers should be able to order cakes online, pay by card, and pick a delivery time."
+                      rows={6}
+                      maxLength={5000}
+                      aria-invalid={!!errors.description}
+                      aria-describedby={describedBy("description", "intake-description-count")}
+                      disabled={submitting}
+                      className="min-h-36 text-base sm:text-sm"
+                    />
+                    <div className="flex items-start justify-between gap-3">
+                      <FieldError id="intake-description-error" message={errors.description} />
+                      <p id="intake-description-count" className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">
+                        {form.description.length.toLocaleString()} / 5,000
+                      </p>
+                    </div>
+                  </div>
+                  <FeatureChipInput features={form.features} onAdd={addFeature} onRemove={removeFeature} disabled={submitting} />
+                </>
+              )}
+
+              {current.id === "budget" && (
+                <>
+                  <ChoicePills
+                    id="intake-budget"
+                    label="Budget range"
+                    name="budgetRange"
+                    options={BUDGET_RANGES}
+                    value={form.budgetRange}
+                    onChange={(value) => update("budgetRange", value)}
+                    error={errors.budgetRange}
+                    disabled={submitting}
+                  />
+                  {form.budgetRange !== OPEN_BUDGET && <label
+                    htmlFor="intake-flexible"
+                    className="flex cursor-pointer items-start gap-3 rounded-xl border border-border/60 bg-background/40 p-4 transition-colors hover:border-brand-secondary/40"
+                  >
+                    <Checkbox
+                      id="intake-flexible"
+                      checked={form.budgetFlexible}
+                      onCheckedChange={(checked) => update("budgetFlexible", Boolean(checked))}
+                      disabled={submitting}
+                      className="mt-0.5 shrink-0"
+                    />
+                    <span>
+                      <span className="block text-sm font-medium">My budget is flexible — open to negotiation</span>
+                      <span className="mt-1 block text-sm text-muted-foreground">
+                        We&apos;ll suggest options above and below it, so you can choose what to include.
+                      </span>
+                    </span>
+                  </label>}
+                  <ChoicePills
+                    id="intake-timeline"
+                    label="When do you need it?"
+                    name="timeline"
+                    options={TIMELINES}
+                    value={form.timeline}
+                    onChange={(value) => update("timeline", value)}
+                    error={errors.timeline}
+                    disabled={submitting}
+                  />
+                </>
+              )}
+
+              {current.id === "extras" && (
+                <>
+                  <FileDropzone files={files} onMerge={mergeFiles} onRemove={removeFile} error={errors.files} disabled={submitting} />
+                  <label
+                    htmlFor="intake-call"
+                    className="flex cursor-pointer items-start gap-3 rounded-xl border border-border/60 bg-background/40 p-4 transition-colors hover:border-brand-secondary/40"
+                  >
+                    <Checkbox
+                      id="intake-call"
+                      checked={form.wantsCall}
+                      onCheckedChange={(checked) => update("wantsCall", Boolean(checked))}
+                      disabled={submitting}
+                      className="mt-0.5 shrink-0"
+                    />
+                    <span>
+                      <span className="block text-sm font-medium">I&apos;d like an intro call about this</span>
+                      <span className="mt-1 block text-sm text-muted-foreground">
+                        We&apos;ll suggest a Google Meet time after reading your brief.
+                      </span>
+                    </span>
+                  </label>
+                </>
+              )}
+
+              {current.id === "review" && (
+                <div className="space-y-3">
+                  <ReviewSection title="Package" onEdit={() => goToStep(0)} disabled={submitting}>
+                    {form.packageName || "—"}
+                  </ReviewSection>
+                  <ReviewSection title="Project" onEdit={() => goToStep(1)} disabled={submitting}>
+                    <span className="font-medium text-foreground">{form.projectName || "—"}</span>
+                    <span className="block">{form.projectType || "—"}</span>
+                  </ReviewSection>
+                  <ReviewSection title="Details" onEdit={() => goToStep(2)} disabled={submitting}>
+                    <span className="line-clamp-4 whitespace-pre-wrap">{form.description || "—"}</span>
+                    {form.features.length > 0 && (
+                      <span className="mt-2 flex flex-wrap gap-1.5">
+                        {form.features.map((feature) => (
+                          <span key={feature} className="rounded-full bg-muted px-2.5 py-0.5 text-xs text-foreground">{feature}</span>
+                        ))}
+                      </span>
+                    )}
+                  </ReviewSection>
+                  <ReviewSection title="Budget & timing" onEdit={() => goToStep(3)} disabled={submitting}>
+                    {form.budgetRange || "—"}{flexible ? NEGOTIABLE : ""} · {form.timeline || "—"}
+                  </ReviewSection>
+                  <ReviewSection title="Files & call" onEdit={() => goToStep(4)} disabled={submitting}>
+                    {files.length ? `${files.length} ${files.length === 1 ? "file" : "files"}: ${files.map((f) => f.name).join(", ")}` : "No files"}
+                    <span className="block">{form.wantsCall ? "You'd like an intro call" : "No call requested"}</span>
+                  </ReviewSection>
+                </div>
+              )}
+            </motion.div>
+          </AnimatePresence>
+
+          {submitError && (
+            <p role="alert" className="mt-5 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+              {submitError}
             </p>
-          </div>
-          {tier && (
-            <Badge className="rounded-full bg-brand-secondary/10 text-brand-secondary dark:text-blue-400">
-              {tier.name} package
-            </Badge>
           )}
         </div>
 
-        {/* Quick-start templates */}
-        <div className="mt-6">
-          <p className="mb-3 text-xs font-medium uppercase tracking-wider text-muted-foreground">
-            Quick start — pick a template
-          </p>
-          <div className="flex flex-wrap gap-2.5">
-            {QUICK_TEMPLATES.map((tpl) => (
-              <TemplateChip
-                key={tpl.id}
-                template={tpl}
-                active={activeTemplate === tpl.id}
-                onSelect={() => applyTemplate(tpl)}
-                disabled={status === "submitting"}
-              />
-            ))}
-          </div>
-          <AnimatePresence>
-            {activeTemplate && (
-              <motion.p
-                initial={{ opacity: 0, y: -4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.15 }}
-                className="mt-2 text-xs text-muted-foreground"
-              >
-                Template applied — feel free to edit any field below.
-              </motion.p>
-            )}
-          </AnimatePresence>
-        </div>
-
-        {/* Error banner */}
-        {error && (
-          <p
-            role="alert"
-            className="mt-4 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
-          >
-            {error}
-          </p>
-        )}
-
-        {/* Form */}
-        <form onSubmit={submitIntake} className="mt-6 space-y-5">
-          {/* Project name + type */}
-          <div className="grid gap-5 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="intake-name">Project name</Label>
-              <Input
-                id="intake-name"
-                value={form.projectName}
-                onChange={(e) => updateField("projectName", e.target.value)}
-                placeholder="Acme client portal"
-                disabled={status === "submitting"}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="intake-type">Project type</Label>
-              <Select
-                value={form.projectType}
-                onValueChange={(v) => updateField("projectType", v ?? "")}
-                disabled={status === "submitting"}
-              >
-                <SelectTrigger id="intake-type" className="w-full">
-                  <SelectValue placeholder="Select a type" />
-                </SelectTrigger>
-                <SelectContent>
-                  {PROJECT_TYPES.map((type) => (
-                    <SelectItem key={type} value={type}>
-                      {type}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          {/* Description */}
-          <div className="space-y-2">
-            <Label htmlFor="intake-description">Description &amp; goals</Label>
-            <Textarea
-              id="intake-description"
-              value={form.description}
-              onChange={(e) => updateField("description", e.target.value)}
-              placeholder="What are you building, and who is it for? What does success look like?"
-              rows={4}
-              disabled={status === "submitting"}
-            />
-          </div>
-
-          {/* Features chip input */}
-          <FeatureChipInput
-            features={form.features}
-            onAdd={addFeature}
-            onRemove={removeFeature}
-            disabled={status === "submitting"}
-          />
-
-          {/* Budget + timeline */}
-          <div className="grid gap-5 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="intake-budget">Budget range</Label>
-              <Select
-                value={form.budgetRange}
-                onValueChange={(v) => updateField("budgetRange", v ?? "")}
-                disabled={status === "submitting"}
-              >
-                <SelectTrigger id="intake-budget" className="w-full">
-                  <SelectValue placeholder="Select a range" />
-                </SelectTrigger>
-                <SelectContent>
-                  {BUDGET_RANGES.map((range) => (
-                    <SelectItem key={range} value={range}>
-                      {range}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="intake-timeline">Desired timeline</Label>
-              <Select
-                value={form.timeline}
-                onValueChange={(v) => updateField("timeline", v ?? "")}
-                disabled={status === "submitting"}
-              >
-                <SelectTrigger id="intake-timeline" className="w-full">
-                  <SelectValue placeholder="When do you need this?" />
-                </SelectTrigger>
-                <SelectContent>
-                  {TIMELINES.map((t) => (
-                    <SelectItem key={t} value={t}>
-                      {t}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          {/* File dropzone */}
-          <FileDropzone
-            files={files}
-            onFilesChange={onFilesChange}
-            onMerge={mergeFiles}
-            onRemove={removeFile}
-            disabled={status === "submitting"}
-          />
-
-          {/* Intro-call checkbox */}
-          <div className="rounded-xl border border-border/60 bg-background/40 p-4">
-            <label
-              htmlFor="intake-call"
-              className="flex cursor-pointer items-start gap-3"
-            >
-              <Checkbox
-                id="intake-call"
-                checked={form.wantsCall}
-                onCheckedChange={(checked) =>
-                  updateField("wantsCall", Boolean(checked))
-                }
-                disabled={status === "submitting"}
-                className="mt-0.5 shrink-0"
-              />
-              <div>
-                <p className="text-sm font-medium leading-none">
-                  I&apos;d like to schedule an intro call about this
-                </p>
-                <AnimatePresence>
-                  {form.wantsCall ? (
-                    <motion.p
-                      key="call-note"
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: "auto" }}
-                      exit={{ opacity: 0, height: 0 }}
-                      transition={{ duration: 0.15 }}
-                      className="mt-1.5 text-xs text-brand-secondary overflow-hidden dark:text-blue-400"
-                    >
-                      We&apos;ll reach out to confirm a time once we review your brief.
-                    </motion.p>
-                  ) : (
-                    <motion.p
-                      key="call-hint"
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: "auto" }}
-                      exit={{ opacity: 0, height: 0 }}
-                      transition={{ duration: 0.15 }}
-                      className="mt-1.5 text-xs text-muted-foreground overflow-hidden"
-                    >
-                      Optional — we&apos;ll follow up to confirm a Google Meet slot.
-                    </motion.p>
-                  )}
-                </AnimatePresence>
-              </div>
-            </label>
-          </div>
-
-          {/* Submit */}
-          <Button
-            type="submit"
-            disabled={status === "submitting" || !selectedTier}
-            className="group relative h-11 w-full gap-2 overflow-hidden sm:w-auto sm:min-w-48"
-          >
+        {/* Back / Next — pinned to the bottom of the screen on phones while the form is in view. */}
+        {/* Right padding keeps Next clear of the floating back-to-top button (bottom-right, all sizes). */}
+        <div className="sticky bottom-0 z-10 flex items-center gap-2 rounded-b-2xl border-t border-border/60 bg-background/90 p-3 pr-18 backdrop-blur-xl sm:static sm:gap-3 sm:bg-transparent sm:pl-8 sm:pr-20 sm:py-5 sm:backdrop-blur-none">
+          {step > 0 ? (
+            <Button type="button" variant="outline" onClick={() => goToStep(step - 1)} disabled={submitting} className="h-12 gap-1.5 px-4 sm:h-11">
+              <ArrowLeft className="size-4" />
+              Back
+            </Button>
+          ) : (
+            <span className="hidden text-sm text-muted-foreground sm:block">Takes about 3 minutes · we reply within 1 business day</span>
+          )}
+          <Button type="submit" disabled={submitting} className="group relative h-12 flex-1 gap-2 overflow-hidden text-base sm:ml-auto sm:h-11 sm:min-w-44 sm:flex-none sm:text-sm">
             <span className="absolute inset-0 button-hover-gradient opacity-0 transition-opacity duration-200 group-hover:opacity-100" />
             <span className="relative z-10 inline-flex items-center gap-2">
-              {status === "submitting" ? (
+              {submitting ? (
                 <>
                   <Loader2 className="size-4 animate-spin" />
                   Sending…
                 </>
+              ) : step === LAST ? (
+                <>
+                  Send my brief
+                  <Send className="size-4" />
+                </>
               ) : (
                 <>
-                  Submit intake
+                  {step === LAST - 1 ? "Review" : "Next"}
                   <ArrowRight className="size-4" />
                 </>
               )}
             </span>
           </Button>
-        </form>
-      </section>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+function ReviewSection({
+  title,
+  onEdit,
+  disabled,
+  children,
+}: {
+  title: string;
+  onEdit: () => void;
+  disabled?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-start gap-3 rounded-xl border border-border/60 bg-background/40 p-4">
+      <div className="min-w-0 flex-1">
+        <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{title}</p>
+        <div className="mt-1 text-sm text-muted-foreground">{children}</div>
+      </div>
+      <Button type="button" variant="ghost" size="sm" onClick={onEdit} disabled={disabled} className="h-9 shrink-0 gap-1.5" aria-label={`Edit ${title.toLowerCase()}`}>
+        <Pencil className="size-3.5" />
+        Edit
+      </Button>
     </div>
   );
 }
 
-/* ═════════════════════ TemplateChip ════════════════════════════ */
+/* ═════════════════════════ small parts ═════════════════════════ */
 
-function TemplateChip({
-  template,
-  active,
-  onSelect,
-  disabled,
-}: {
-  template: QuickTemplate;
-  active: boolean;
-  onSelect: () => void;
-  disabled: boolean;
-}) {
-  const Icon = template.icon;
+function FieldError({ id, message }: { id: string; message?: string }) {
+  if (!message) return null;
   return (
-    <button
-      type="button"
-      onClick={onSelect}
-      disabled={disabled}
-      aria-pressed={active}
-      className={cn(
-        "flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-sm font-medium",
-        "transition-all duration-150",
-        "hover:-translate-y-0.5 hover:shadow-md",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-        "disabled:pointer-events-none disabled:opacity-50",
-        active
-          ? "border-brand-secondary/70 bg-brand-secondary/10 text-brand-secondary shadow-sm shadow-brand-secondary/10 ring-1 ring-brand-secondary/25 dark:text-blue-400"
-          : "border-border/60 bg-background/50 text-foreground hover:border-brand-secondary/30 hover:bg-background/70"
-      )}
-    >
-      <Icon
-        className={cn(
-          "size-4 shrink-0 transition-colors",
-          active ? "text-brand-secondary dark:text-blue-400" : "text-muted-foreground"
-        )}
-      />
-      {template.label}
-      {active && <Check className="ml-0.5 size-3.5 text-brand-secondary dark:text-blue-400" />}
-    </button>
+    <p id={id} className="text-sm text-destructive">
+      {message}
+    </p>
   );
 }
 
-/* ═════════════════════ FeatureChipInput ════════════════════════ */
+/** One-tap choices: real radio inputs (keyboard + screen reader friendly), styled as pills. */
+function ChoicePills({
+  id,
+  label,
+  name,
+  options,
+  value,
+  onChange,
+  error,
+  disabled,
+}: {
+  id: string;
+  label: string;
+  name: string;
+  options: readonly string[];
+  value: string;
+  onChange: (value: string) => void;
+  error?: string;
+  disabled?: boolean;
+}) {
+  return (
+    <fieldset id={id} tabIndex={-1} aria-describedby={error ? `${id}-error` : undefined} className="space-y-2 outline-none">
+      <legend className="mb-2 text-sm font-medium">{label}</legend>
+      <div className="flex flex-wrap gap-2">
+        {options.map((option) => (
+          // `relative` keeps the visually-hidden radio inside the pill, so focusing it doesn't scroll the page.
+          <label key={option} className="relative cursor-pointer">
+            <input
+              type="radio"
+              name={name}
+              value={option}
+              checked={value === option}
+              onChange={() => onChange(option)}
+              disabled={disabled}
+              className="peer sr-only"
+            />
+            <span
+              className={cn(
+                "flex min-h-10 items-center gap-1.5 rounded-full border px-3.5 text-sm transition-colors",
+                "border-border/70 bg-background/50 hover:border-brand-secondary/40",
+                "peer-checked:border-brand-secondary peer-checked:bg-brand-secondary/10 peer-checked:font-medium peer-checked:text-brand-secondary dark:peer-checked:text-blue-400",
+                "peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background",
+                "peer-disabled:opacity-50",
+                error && "border-destructive/50"
+              )}
+            >
+              {value === option && <Check className="size-3.5" />}
+              {option}
+            </span>
+          </label>
+        ))}
+      </div>
+      <FieldError id={`${id}-error`} message={error} />
+    </fieldset>
+  );
+}
+
+function PackageOption({
+  name,
+  price,
+  description,
+  features,
+  featured,
+  checked,
+  onChange,
+  disabled,
+}: {
+  name: string;
+  price: string;
+  description: string;
+  features?: string[];
+  featured?: boolean;
+  checked: boolean;
+  onChange: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div
+      className={cn(
+        "relative flex flex-col rounded-xl border bg-background/50 transition-colors",
+        checked ? "border-brand-secondary ring-1 ring-brand-secondary/40" : "border-border/70 hover:border-brand-secondary/40"
+      )}
+    >
+      <label className="relative flex flex-1 cursor-pointer gap-2.5 p-3 sm:gap-3 sm:p-4">
+        <input
+          type="radio"
+          name="packageName"
+          value={name}
+          checked={checked}
+          onChange={onChange}
+          disabled={disabled}
+          className="peer sr-only"
+        />
+        <span
+          aria-hidden
+          className={cn(
+            "mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border transition-colors",
+            "peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background",
+            checked ? "border-brand-secondary bg-brand-secondary text-white" : "border-border"
+          )}
+        >
+          {checked && <Check className="size-3" />}
+        </span>
+        <span className="min-w-0">
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="font-heading text-base font-semibold">{name}</span>
+            {featured && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-brand-secondary/10 px-2 py-0.5 text-xs font-medium text-brand-secondary dark:text-blue-400">
+                <Sparkles className="size-3" /> Popular
+              </span>
+            )}
+          </span>
+          <span className="mt-0.5 block text-sm font-medium text-foreground/90">{price}</span>
+          <span className="mt-1 block text-xs text-pretty text-muted-foreground sm:text-sm">{description}</span>
+        </span>
+      </label>
+      {features && (
+        <details className="group border-t border-border/50 px-3 py-2.5 text-sm sm:px-4">
+          <summary className="flex cursor-pointer list-none items-center gap-1 text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+            What&apos;s included
+            <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
+          </summary>
+          <ul className="mt-2 space-y-1.5">
+            {features.map((feature) => (
+              <li key={feature} className="flex gap-2 text-muted-foreground">
+                <Check className="mt-0.5 size-4 shrink-0 text-success" />
+                {feature}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
 
 function FeatureChipInput({
   features,
@@ -754,11 +1014,7 @@ function FeatureChipInput({
   const [draft, setDraft] = React.useState("");
 
   function commit(raw: string) {
-    // support comma-separated paste
-    raw.split(",").forEach((part) => {
-      const trimmed = part.trim();
-      if (trimmed) onAdd(trimmed);
-    });
+    raw.split(",").forEach((part) => onAdd(part));
     setDraft("");
   }
 
@@ -774,82 +1030,74 @@ function FeatureChipInput({
   return (
     <div className="space-y-2">
       <Label htmlFor="intake-features-input">
-        Features wanted
-        <span className="ml-1.5 font-normal text-muted-foreground">
-          (type &amp; press Enter or comma to add)
-        </span>
+        Must-have features <span className="font-normal text-muted-foreground">(optional)</span>
       </Label>
-
-      {/* Chip field */}
-      <div
-        className={cn(
-          "flex min-h-[2.75rem] flex-wrap items-center gap-1.5 rounded-md border border-input bg-background px-3 py-2 text-sm",
-          "ring-offset-background transition-colors",
-          "focus-within:outline-none focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2",
-          disabled && "opacity-50 pointer-events-none"
-        )}
-        onClick={() => document.getElementById("intake-features-input")?.focus()}
-      >
-        {features.map((tag) => (
-          <span
-            key={tag}
-            className="flex items-center gap-1 rounded-md bg-brand-secondary/10 px-2 py-0.5 text-xs font-medium text-brand-secondary ring-1 ring-brand-secondary/20 dark:text-blue-400"
-          >
-            {tag}
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); onRemove(tag); }}
-              aria-label={`Remove feature: ${tag}`}
-              className="ml-0.5 rounded-sm opacity-60 transition-opacity hover:opacity-100"
+      {features.length > 0 && (
+        <ul className="flex flex-wrap gap-1.5" aria-label="Features added">
+          {features.map((tag) => (
+            <li
+              key={tag}
+              className="flex items-center gap-1 rounded-full bg-brand-secondary/10 py-1 pr-1 pl-3 text-sm text-brand-secondary ring-1 ring-brand-secondary/20 dark:text-blue-400"
             >
-              <X className="size-3" />
-            </button>
-          </span>
-        ))}
-        <input
+              {tag}
+              <button
+                type="button"
+                onClick={() => onRemove(tag)}
+                disabled={disabled}
+                aria-label={`Remove ${tag}`}
+                className="grid size-6 place-items-center rounded-full opacity-70 transition-opacity hover:bg-brand-secondary/15 hover:opacity-100"
+              >
+                <X className="size-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex gap-2">
+        <Input
           id="intake-features-input"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={onKeyDown}
           onBlur={() => { if (draft.trim()) commit(draft); }}
-          placeholder={features.length === 0 ? "e.g. User authentication, Stripe billing…" : "Add more…"}
+          placeholder={features.length ? "Add another…" : "e.g. Online payments"}
+          aria-describedby="intake-features-hint"
+          enterKeyHint="done"
           disabled={disabled}
-          className="min-w-[140px] flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
+          className="h-11 sm:h-10"
         />
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => commit(draft)}
+          disabled={disabled || !draft.trim()}
+          className="h-11 shrink-0 gap-1.5 sm:h-10"
+        >
+          <Plus className="size-4" />
+          Add
+        </Button>
       </div>
-
-      {features.length > 0 && (
-        <p className="text-xs text-muted-foreground">
-          {features.length} feature{features.length !== 1 ? "s" : ""} added
-        </p>
-      )}
+      <p id="intake-features-hint" className="text-xs text-muted-foreground">
+        Press Enter or tap Add after each one. Each feature shapes your quote — you can add or drop things later.
+      </p>
     </div>
   );
 }
 
-/* ═════════════════════ FileDropzone ════════════════════════════ */
-
 function FileDropzone({
   files,
-  onFilesChange,
   onMerge,
   onRemove,
+  error,
   disabled,
 }: {
   files: File[];
-  onFilesChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onMerge: (f: File[]) => void;
   onRemove: (i: number) => void;
+  error?: string;
   disabled: boolean;
 }) {
   const [dragging, setDragging] = React.useState(false);
-
-  function onDragOver(e: React.DragEvent) {
-    e.preventDefault();
-    if (!disabled) setDragging(true);
-  }
-
-  function onDragLeave() { setDragging(false); }
 
   function onDrop(e: React.DragEvent) {
     e.preventDefault();
@@ -861,37 +1109,32 @@ function FileDropzone({
 
   return (
     <div className="space-y-3">
-      <Label htmlFor="intake-files">Attachments</Label>
-
+      <Label htmlFor="intake-files">Reference files</Label>
       <label
         htmlFor="intake-files"
-        onDragOver={onDragOver}
-        onDragLeave={onDragLeave}
+        onDragOver={(e) => { e.preventDefault(); if (!disabled) setDragging(true); }}
+        onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
         className={cn(
-          "flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-4 py-8 text-center",
-          "transition-all duration-200",
+          "flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed px-4 py-6 text-center transition-colors",
           dragging
-            ? "border-brand-secondary/70 bg-brand-secondary/5 shadow-md"
+            ? "border-brand-secondary/70 bg-brand-secondary/5"
             : "border-border/80 bg-background/40 hover:border-brand-secondary/40 hover:bg-muted/30",
+          error && "border-destructive/60",
           disabled && "pointer-events-none opacity-50"
         )}
       >
-        <span
-          className={cn(
-            "grid size-10 place-items-center rounded-xl transition-colors duration-200",
-            dragging
-              ? "bg-brand-secondary/15 text-brand-secondary"
-              : "bg-secondary text-muted-foreground"
-          )}
-        >
-          <Upload className="size-5" />
-        </span>
+        <Upload className="size-5 text-muted-foreground" />
         <span className="text-sm font-medium">
-          {dragging ? "Drop to attach" : "Drop files or click to upload"}
+          {dragging ? "Drop to attach" : (
+            <>
+              <span className="sm:hidden">Tap to choose files</span>
+              <span className="hidden sm:inline">Drop files here or click to choose</span>
+            </>
+          )}
         </span>
         <span className="text-xs text-muted-foreground">
-          PDFs, docs, wireframes, brand assets — up to 25 MB each
+          Briefs, wireframes, brand assets — up to {MAX_FILES} files, 25 MB each
         </span>
         <input
           id="intake-files"
@@ -899,29 +1142,34 @@ function FileDropzone({
           multiple
           accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.svg,.zip,.sketch,.fig"
           className="sr-only"
-          onChange={onFilesChange}
+          onChange={(e) => {
+            const picked = e.target.files;
+            if (picked?.length) onMerge(Array.from(picked));
+            e.target.value = "";
+          }}
+          aria-describedby={error ? "intake-files-error" : undefined}
           disabled={disabled}
         />
       </label>
+      <FieldError id="intake-files-error" message={error} />
 
       {files.length > 0 && (
         <ul className="space-y-2">
           {files.map((file, i) => (
             <li
               key={`${file.name}-${i}`}
-              className="flex items-center justify-between gap-3 rounded-lg border border-border/60 bg-background/40 px-3 py-2 text-sm"
+              className="flex items-center justify-between gap-3 rounded-lg border border-border/60 bg-background/40 py-1.5 pr-1.5 pl-3 text-sm"
             >
               <span className="flex min-w-0 items-center gap-2">
                 <Paperclip className="size-4 shrink-0 text-muted-foreground" />
                 <span className="truncate">{file.name}</span>
-                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                  {fmtFileSize(file.size)}
-                </span>
+                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{fmtFileSize(file.size)}</span>
               </span>
               <button
                 type="button"
                 onClick={() => onRemove(i)}
-                className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground"
+                disabled={disabled}
+                className="grid size-9 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 aria-label={`Remove ${file.name}`}
               >
                 <X className="size-4" />
@@ -934,257 +1182,38 @@ function FileDropzone({
   );
 }
 
-/* ══════════════════ PortalPromiseStrip ════════════════════════ */
+/* ══════════════════ How the portal works ═══════════════════════ */
 
 const PORTAL_PROMISES = [
-  {
-    icon: ListChecks,
-    title: "You approve every milestone",
-    body: "Before we move on, you review the deliverable and sign it off — or send it back with notes. Nothing slips through without your OK.",
-  },
-  {
-    icon: FileCheck,
-    title: "Files land here as we finish them",
-    body: "Designs, builds, and assets are uploaded directly to your portal the moment they're ready. No hunting through email attachments.",
-  },
-  {
-    icon: ReceiptText,
-    title: "Invoices appear here automatically",
-    body: "Every quote and payment request shows up in one place, with status at a glance. No separate emails, no chasing.",
-  },
-  {
-    icon: CalendarCheck,
-    title: "Book a call anytime, no back-and-forth",
-    body: "Pick a slot that works for you and we'll send a calendar invite. No email chains, no scheduling tools.",
-  },
+  { icon: ListChecks, title: "You approve every milestone", body: "Review each deliverable and sign it off — or send it back with notes." },
+  { icon: FileCheck, title: "Files land here", body: "Designs, builds and assets are shared here as soon as they're ready." },
+  { icon: ReceiptText, title: "Invoices in one place", body: "Every payment request shows up here, with its status at a glance." },
+  { icon: CalendarCheck, title: "Book a call anytime", body: "Request a Google Meet and we confirm the time right here." },
 ] as const;
 
-function PortalPromiseStrip() {
-  const reduce = useReducedMotion();
-  const lineRef = React.useRef<HTMLDivElement>(null);
-
-  // Animate the connecting line as the section scrolls into view
-  const { scrollYProgress } = useScroll({
-    target: lineRef,
-    offset: ["start 0.85", "end 0.55"],
-  });
-  const drawn = useSpring(scrollYProgress, {
-    stiffness: 80,
-    damping: 22,
-    restDelta: 0.001,
-  });
-
+/** A compact explainer for clients who haven't started a project yet. */
+export function PortalHowItWorks() {
   return (
-    <section aria-label="How we keep you updated">
-      {/* Section header */}
-      <motion.div
-        initial={reduce ? { opacity: 0 } : { opacity: 0, y: 16 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, margin: "-60px" }}
-        transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-      >
-        <p className="text-xs font-medium tracking-wider text-brand-secondary uppercase dark:text-blue-400">
-          How we keep you updated
-        </p>
-        <h3 className="mt-2 font-heading text-xl font-semibold tracking-tight sm:text-2xl">
-          Radical transparency, built in
-        </h3>
-        <p className="mt-1.5 max-w-xl text-sm text-muted-foreground">
-          Every action we take surfaces in your portal automatically — so
-          you&apos;re always in the loop, never in the dark.
-        </p>
-      </motion.div>
-
-      {/* Timeline */}
-      <div ref={lineRef} className="relative mt-8">
-        {/* ── Connecting line: vertical on mobile, hidden on desktop (dots do the job) ── */}
-        <div
-          aria-hidden
-          className="absolute top-0 bottom-0 left-[19px] w-0.5 sm:left-[23px] lg:hidden"
-        >
-          {/* Static track */}
-          <div className="h-full w-full bg-border/60" />
-          {/* Animated fill */}
-          <motion.div
-            className="absolute inset-0 origin-top brand-gradient"
-            style={{ scaleY: reduce ? 1 : drawn }}
-          />
-        </div>
-
-        {/* ── Horizontal connector line on desktop ── */}
-        <div
-          aria-hidden
-          className="absolute top-[19px] left-[38px] right-[38px] h-0.5 hidden lg:block"
-        >
-          <div className="h-full w-full bg-border/60" />
-          <motion.div
-            className="absolute inset-0 origin-left brand-gradient"
-            style={{ scaleX: reduce ? 1 : drawn }}
-          />
-        </div>
-
-        {/* ── Steps ── */}
-        <ol className="space-y-6 lg:grid lg:grid-cols-4 lg:gap-6 lg:space-y-0">
-          {PORTAL_PROMISES.map(({ icon: Icon, title, body }, i) => (
-            <motion.li
-              key={title}
-              initial={reduce ? { opacity: 0 } : { opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, margin: "-60px" }}
-              transition={{
-                duration: 0.5,
-                delay: reduce ? 0 : i * 0.09,
-                ease: [0.22, 1, 0.36, 1],
-              }}
-              className="relative flex gap-4 lg:flex-col lg:gap-3"
-            >
-              {/* Node dot */}
-              <div className="relative z-10 shrink-0">
-                <span
-                  className={cn(
-                    "grid size-10 place-items-center rounded-full ring-4 ring-background",
-                    "brand-action text-white shadow-md",
-                    "sm:size-12"
-                  )}
-                >
-                  <Icon className="size-4 sm:size-5" />
-                </span>
-              </div>
-
-              {/* Card */}
-              <div className="min-w-0 flex-1 rounded-xl border border-border/60 bg-background/60 p-4 backdrop-blur transition-all duration-150 hover:-translate-y-0.5 hover:border-brand-secondary/30 hover:shadow-md lg:p-5">
-                <p className="font-heading text-sm font-semibold leading-snug">
-                  {title}
-                </p>
-                <p className="mt-1.5 text-sm text-pretty text-muted-foreground">
-                  {body}
-                </p>
-              </div>
-            </motion.li>
-          ))}
-        </ol>
-      </div>
-    </section>
-  );
-}
-
-/* ═════════════════════ SelectableTierCard ══════════════════════ */
-
-function SelectableTierCard({
-  tier,
-  selected,
-  onSelect,
-  onGetStarted,
-  reduceMotion,
-}: {
-  tier: PricingTier;
-  selected: boolean;
-  onSelect: () => void;
-  onGetStarted: () => void;
-  reduceMotion: boolean | null;
-}) {
-  return (
-    <motion.div
-      layout={!reduceMotion}
-      animate={{ scale: selected ? 1.02 : 1 }}
-      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-      className="h-full"
-    >
-      <Card
-        role="button"
-        tabIndex={0}
-        onClick={onSelect}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            onSelect();
-          }
-        }}
-        className={cn(
-          "relative flex h-full cursor-pointer flex-col overflow-hidden border-border/60 bg-background/60 backdrop-blur transition-all duration-200",
-          "hover:-translate-y-0.5 hover:border-brand-secondary/40 hover:shadow-lg",
-          selected &&
-            "border-brand-secondary/70 shadow-lg shadow-brand-secondary/10 ring-2 ring-brand-secondary/20",
-          tier.featured && !selected && "lg:mt-0"
-        )}
-      >
-        {tier.featured && (
-          <>
-            <div
-              aria-hidden
-              className="pointer-events-none absolute -top-16 left-1/2 -z-10 size-48 -translate-x-1/2 rounded-full bg-brand-secondary/15 blur-3xl"
-            />
-            <span className="absolute top-0 right-0 left-0 h-1 brand-gradient" />
-            <div className="absolute top-4 right-4">
-              <Badge className="gap-1 rounded-full bg-brand text-white shadow-sm">
-                <Sparkles className="size-3" />
-                Most Popular
-              </Badge>
-            </div>
-          </>
-        )}
-
-        {selected && (
-          <span className="absolute top-4 left-4 grid size-6 place-items-center rounded-full bg-brand text-white shadow-sm">
-            <Check className="size-3.5" />
-          </span>
-        )}
-
-        <CardHeader className={cn(tier.featured && "pt-7", selected && "pl-12")}>
-          <CardTitle className="font-heading text-lg">{tier.name}</CardTitle>
-          <CardDescription>{tier.description}</CardDescription>
-          <div className="mt-4 flex items-baseline gap-1">
-            <span className="font-heading text-3xl font-bold tracking-tight">
-              {tier.price}
+    <section aria-labelledby="how-heading" className="rounded-2xl border border-border/60 bg-background/40 p-4 sm:p-6">
+      <h2 id="how-heading" className="font-heading text-lg font-semibold">
+        What happens after you send a brief
+      </h2>
+      <p className="mt-1 text-sm text-muted-foreground">
+        We review it, reply within 1 business day, and once we start, your whole project lives here.
+      </p>
+      <ul className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {PORTAL_PROMISES.map(({ icon: Icon, title, body }) => (
+          <li key={title} className="flex gap-3 lg:flex-col">
+            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-secondary/10 text-brand-secondary dark:text-blue-400">
+              <Icon className="size-4" />
             </span>
-            {tier.cadence && (
-              <span className="text-sm text-muted-foreground">{tier.cadence}</span>
-            )}
-          </div>
-        </CardHeader>
-
-        <CardContent className="flex-1">
-          <ul className="space-y-2.5">
-            {tier.features.map((feature) => (
-              <li key={feature} className="flex items-start gap-2.5">
-                <CheckCircle2
-                  className={cn(
-                    "mt-0.5 size-4 shrink-0",
-                    tier.featured || selected ? "text-brand-secondary" : "text-success"
-                  )}
-                />
-                <span className="text-sm text-muted-foreground">{feature}</span>
-              </li>
-            ))}
-          </ul>
-        </CardContent>
-
-        <CardFooter className="mt-auto flex-col gap-2">
-          <AnimatePresence>
-            {selected && (
-              <motion.div
-                initial={reduceMotion ? false : { opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={reduceMotion ? undefined : { opacity: 0, y: 8 }}
-                transition={{ duration: 0.2 }}
-                className="w-full"
-              >
-                <Button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onGetStarted();
-                  }}
-                  className="group relative h-11 w-full overflow-hidden"
-                >
-                  <span className="absolute inset-0 button-hover-gradient opacity-0 transition-opacity duration-200 group-hover:opacity-100" />
-                  <span className="relative z-10">Get Started with {tier.name}</span>
-                </Button>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </CardFooter>
-      </Card>
-    </motion.div>
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold">{title}</span>
+              <span className="mt-0.5 block text-sm text-muted-foreground">{body}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

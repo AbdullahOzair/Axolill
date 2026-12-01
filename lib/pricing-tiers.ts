@@ -8,12 +8,15 @@ export type PricingTier = {
   featured?: boolean;
 };
 
-/** Shared tier data — homepage Pricing and portal GetStarted both read from here. */
+/**
+ * Packages shown in the client-portal brief form. No fixed prices: every project is
+ * quoted on the features and changes the client asks for, in PKR, and agreed before
+ * work starts.
+ */
 export const PRICING_TIERS: PricingTier[] = [
   {
     name: "Starter",
-    price: "$4k",
-    cadence: "/ project",
+    price: "Custom quote",
     description: "For validating an idea with a focused, polished MVP.",
     features: [
       "1 landing page or MVP",
@@ -26,8 +29,7 @@ export const PRICING_TIERS: PricingTier[] = [
   },
   {
     name: "Growth",
-    price: "$12k",
-    cadence: "/ project",
+    price: "Custom quote",
     description: "For teams building a real product ready to scale.",
     features: [
       "Everything in Starter",
@@ -43,7 +45,7 @@ export const PRICING_TIERS: PricingTier[] = [
   },
   {
     name: "Enterprise",
-    price: "Custom",
+    price: "Custom quote",
     description: "For complex, mission-critical systems at scale.",
     features: [
       "Everything in Growth",

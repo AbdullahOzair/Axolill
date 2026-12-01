@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { asc, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 
 import {
@@ -97,6 +97,45 @@ function buildLeadMessage(fields: z.infer<typeof intakeFields>) {
   lines.push("", `Budget: ${fields.budgetRange}`, `Timeline: ${fields.timeline}`);
   return lines.join("\n");
 }
+
+/**
+ * GET — the signed-in client's own project requests, newest first, with where each
+ * one stands. Only client-safe fields: no internal notes, priority, assignee or
+ * lost reason. Attachments are listed by name only (downloads stay admin-only).
+ */
+export const GET = withApiErrors("GET /api/portal/intake", async function GET() {
+  const auth = await requireClient();
+  if (auth instanceof Response) return auth;
+
+  const database = db();
+  const rows = await database
+    .select({
+      id: lead.id, reference: inquiry.reference, title: inquiry.title, service: lead.service,
+      packageName: lead.packageName, budgetRange: lead.budgetRange, timeline: inquiry.timeline,
+      message: lead.message, wantsCall: lead.wantsCall, stage: inquiry.stage, createdAt: lead.createdAt,
+    })
+    .from(lead)
+    .innerJoin(inquiry, eq(inquiry.id, lead.id))
+    .where(eq(lead.clientId, auth.user.id))
+    .orderBy(desc(lead.createdAt))
+    .limit(50);
+
+  const ids = rows.map((row) => row.id);
+  const files = ids.length
+    ? await database
+        .select({ id: leadAttachment.id, leadId: leadAttachment.leadId, name: leadAttachment.name, sizeBytes: leadAttachment.sizeBytes })
+        .from(leadAttachment)
+        .where(inArray(leadAttachment.leadId, ids))
+        .orderBy(asc(leadAttachment.createdAt))
+    : [];
+
+  return json({
+    requests: rows.map((row) => ({
+      ...row,
+      attachments: files.filter((file) => file.leadId === row.id).map(({ id, name, sizeBytes }) => ({ id, name, sizeBytes })),
+    })),
+  });
+});
 
 /** Default preferred slot: tomorrow at the next half hour. */
 function defaultScheduledAt() {

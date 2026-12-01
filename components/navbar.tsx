@@ -15,7 +15,6 @@ import { MobileAuth, UserMenu } from "@/components/user-menu";
 import { MagneticButton } from "@/components/magnetic-button";
 import {
   Sheet,
-  SheetClose,
   SheetContent,
   SheetHeader,
   SheetTitle,
@@ -123,17 +122,15 @@ function MobileNavLink({
   const resolvedHref = pathname === "/" ? href : `/${href}`;
 
   return (
-    <SheetClose
-      render={
-        <Link
-          href={resolvedHref}
-          onClick={handleClick}
-          className="rounded-lg px-3 py-2.5 text-base font-medium text-foreground/80 transition-colors outline-none hover:bg-muted hover:text-brand-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background aria-[current=page]:text-brand-secondary"
-        >
-          {label}
-        </Link>
-      }
-    />
+    // A plain link: `handleClick` calls `onClose`, which closes the (controlled) sheet.
+    // Wrapping it in SheetClose made Base UI treat a navigation link as a button.
+    <Link
+      href={resolvedHref}
+      onClick={handleClick}
+      className="rounded-lg px-3 py-2.5 text-base font-medium text-foreground/80 transition-colors outline-none hover:bg-muted hover:text-brand-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background aria-[current=page]:text-brand-secondary"
+    >
+      {label}
+    </Link>
   );
 }
 

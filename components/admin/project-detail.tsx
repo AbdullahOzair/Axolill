@@ -905,7 +905,7 @@ function InvoicesPanel({
   const [draft, setDraft] = React.useState<InvoiceDraft>({
     number: "",
     amount: 0,
-    currency: "USD",
+    currency: "PKR",
     status: "draft",
     dueDate: today(),
   });
@@ -929,7 +929,7 @@ function InvoicesPanel({
     setDraft({
       number: "",
       amount: 0,
-      currency: "USD",
+      currency: "PKR",
       status: "draft",
       dueDate: today(),
     });
@@ -1126,7 +1126,7 @@ function InvoicesPanel({
                 onChange={(e) =>
                   patchDraft({ currency: e.target.value.toUpperCase() })
                 }
-                placeholder="USD"
+                placeholder="PKR"
               />
             )}
           </Field>

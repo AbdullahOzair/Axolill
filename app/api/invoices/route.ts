@@ -82,7 +82,7 @@ export const POST = withApiErrors("POST /api/invoices", async function POST(requ
       projectId: body.projectId,
       number: body.number,
       amount: body.amount,
-      currency: body.currency ?? "USD",
+      currency: body.currency ?? "PKR",
       status: body.status ?? "draft",
       dueDate: toDate(body.dueDate),
     })
