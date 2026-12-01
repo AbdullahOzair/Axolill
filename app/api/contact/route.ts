@@ -1,8 +1,9 @@
 import { z } from "zod";
 
 import { badRequest, db, json, newId, parseBody, requireAdmin } from "@/lib/api";
-import { inquiry, lead } from "@/lib/db/schema";
-import { desc, eq, notExists } from "drizzle-orm";
+import { inquiry, inquiryActivity, lead } from "@/lib/db/schema";
+import { desc } from "drizzle-orm";
+import { pipelineInquiryRows } from "@/lib/inquiry-server";
 import { securityEvent, withApiErrors } from "@/lib/http-security";
 import { limitEndpoint } from "@/lib/rate-limit";
 
@@ -38,8 +39,18 @@ export const POST = withApiErrors("POST /api/contact", async function POST(reque
     source: body.source ?? "Website",
   };
 
+  const pipeline = pipelineInquiryRows(row.id, {
+    type: "GUIDANCE", category: body.service ?? "General consultation",
+    description: "Message submitted through the contact form.",
+  });
+
   try {
-    const [created] = await db().insert(lead).values(row).returning();
+    const database = db();
+    const [[created]] = await database.batch([
+      database.insert(lead).values(row).returning(),
+      database.insert(inquiry).values(pipeline.inquiry),
+      database.insert(inquiryActivity).values(pipeline.activity),
+    ]);
     return json({ lead: created }, 201);
   } catch {
     securityEvent("contact_write_failed");
@@ -47,17 +58,12 @@ export const POST = withApiErrors("POST /api/contact", async function POST(reque
   }
 });
 
-/** Admin-only — the /admin leads table reads this. */
+/** Admin-only — every lead, newest first (the admin overview reads this). */
 export const GET = withApiErrors("GET /api/contact", async function GET() {
   const auth = await requireAdmin();
   if (auth instanceof Response) return auth;
 
-  const database = db();
-  const rows = await database
-    .select()
-    .from(lead)
-    .where(notExists(database.select({ id: inquiry.id }).from(inquiry).where(eq(inquiry.id, lead.id))))
-    .orderBy(desc(lead.createdAt));
+  const rows = await db().select().from(lead).orderBy(desc(lead.createdAt));
 
   return json({ leads: rows });
 });

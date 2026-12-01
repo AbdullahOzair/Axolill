@@ -70,9 +70,10 @@ async function loadClients(): Promise<ClientsData> {
 
 /* ---------------------------------- view ---------------------------------- */
 
-export function ClientsView() {
+/** `initialOpen` (from `?open=<id>`) opens that client's panel, e.g. from a lead. */
+export function ClientsView({ initialOpen }: { initialOpen?: string } = {}) {
   const { data, error, loading, reload } = useLoader<ClientsData>(loadClients);
-  const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  const [selectedId, setSelectedId] = React.useState<string | null>(initialOpen ?? null);
 
   const clients = React.useMemo(() => data?.clients ?? [], [data]);
   const projects = React.useMemo(() => data?.projects ?? [], [data]);

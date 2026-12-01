@@ -131,7 +131,7 @@ export function Overview({ name }: { name: string }) {
       label: "New leads",
       value: newLeads.length,
       hint: `${leads.length} ${leads.length === 1 ? "enquiry" : "enquiries"} all-time`,
-      href: "/admin/leads",
+      href: "/admin/conversions",
     },
     {
       icon: CalendarDays,
@@ -174,7 +174,7 @@ export function Overview({ name }: { name: string }) {
             <MiniList
               title="Recent leads"
               icon={Inbox}
-              href="/admin/leads"
+              href="/admin/conversions"
               linkLabel="All leads"
               empty="No enquiries yet. Submissions from the contact form land here."
               // The API already returns newest first.

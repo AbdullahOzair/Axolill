@@ -10,7 +10,9 @@ import {
   parseMultipart,
   requireClient,
 } from "@/lib/api";
-import { lead, leadAttachment, meeting, user } from "@/lib/db/schema";
+import { inquiry, inquiryActivity, lead, leadAttachment, meeting, user } from "@/lib/db/schema";
+import { PORTAL_SOURCE } from "@/lib/inquiries";
+import { pipelineInquiryRows } from "@/lib/inquiry-server";
 import { MAX_UPLOAD_BYTES, safeFileName, uploadFileToR2 } from "@/lib/r2-upload";
 import { securityEvent, withApiErrors } from "@/lib/http-security";
 import { limitEndpoint } from "@/lib/rate-limit";
@@ -145,17 +147,22 @@ export const POST = withApiErrors("POST /api/portal/intake", async function POST
   }
 
   const [profile] = await db()
-    .select({ company: user.company })
+    .select({ company: user.company, phone: user.phone })
     .from(user)
     .where(eq(user.id, auth.user.id))
     .limit(1);
 
   const leadId = newId();
+  // The inquiry extension puts the submission in Leads & Conversions.
+  const pipeline = pipelineInquiryRows(leadId, {
+    type: "PROJECT", category: fields.projectType, title: fields.projectName, timeline: fields.timeline,
+    phone: profile?.phone ?? null, description: "Project brief submitted through the client portal.",
+  });
 
   try {
-    await db()
-      .insert(lead)
-      .values({
+    const database = db();
+    await database.batch([
+      database.insert(lead).values({
         id: leadId,
         clientId: auth.user.id,
         name: auth.user.name,
@@ -167,8 +174,11 @@ export const POST = withApiErrors("POST /api/portal/intake", async function POST
         message: buildLeadMessage(fields),
         wantsCall: fields.wantsCall,
         status: "new",
-        source: "portal_intake",
-      });
+        source: PORTAL_SOURCE,
+      }),
+      database.insert(inquiry).values(pipeline.inquiry),
+      database.insert(inquiryActivity).values(pipeline.activity),
+    ]);
   } catch {
     securityEvent("intake_write_failed");
     return badRequest("Could not save your intake");

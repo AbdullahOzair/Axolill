@@ -12,18 +12,6 @@ type ThemeContextValue = {
 
 const ThemeContext = React.createContext<ThemeContextValue | null>(null);
 
-const THEME_SCRIPT = `(() => {
-  const root = document.documentElement;
-  let theme = "system";
-  try { theme = localStorage.getItem("theme") || theme; } catch {}
-  const resolved = theme === "system"
-    ? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
-    : theme;
-  root.classList.remove("light", "dark");
-  root.classList.add(resolved);
-  root.style.colorScheme = resolved;
-})();`;
-
 export function ThemeProvider({
   children,
   defaultTheme = "system",
@@ -89,10 +77,7 @@ export function ThemeProvider({
 
   return (
     <ThemeContext.Provider value={{ theme, resolvedTheme, setTheme }}>
-      <script
-        suppressHydrationWarning
-        dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }}
-      />
+      {/* The no-flash theme script lives in app/layout.tsx <head> (lib/theme-script.ts). */}
       {children}
     </ThemeContext.Provider>
   );

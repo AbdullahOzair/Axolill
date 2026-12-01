@@ -85,6 +85,13 @@
       "when": 1795786020704,
       "tag": "0011_quotation_management",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1795963129137,
+      "tag": "0012_unified_lead_pipeline",
+      "breakpoints": true
     }
   ]
 }

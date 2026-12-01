@@ -74,7 +74,8 @@ export async function quotationAnalytics(f: Filters) {
   if (f.from) addInquiry("date(l.createdAt,'unixepoch','+5 hours')>=?", f.from);
   if (f.to) addInquiry("date(l.createdAt,'unixepoch','+5 hours')<=?", f.to);
   if (f.currency) addInquiry("i.currency=?", f.currency);
-  if (f.region) addInquiry(f.region === "national" ? "i.country=?" : "i.country<>?", inquirySettings.domesticCountry);
+  // 'ZZ' = unknown country (client-portal leads): neither national nor international.
+  if (f.region) addInquiry(f.region === "national" ? "i.country=?" : "i.country<>? and i.country<>'ZZ'", inquirySettings.domesticCountry);
   if (f.category) addInquiry("exists(select 1 from inquiry_service s where s.inquiryId=i.id and s.\"group\"=?)", f.category);
   const results = await d1.batch<Aggregate>([
     d1.prepare(ready + "select effective status,count(*) count from filtered group by effective").bind(...args),

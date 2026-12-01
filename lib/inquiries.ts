@@ -37,8 +37,20 @@ export const INQUIRY_COUNTRIES = (
   "US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW"
 ).split(" ");
 
+/**
+ * ISO 3166 user-assigned code for "unknown". Client-portal and contact-form leads
+ * don't ask for a country, so their inquiry rows carry this instead of a guess.
+ */
+export const UNKNOWN_COUNTRY = "ZZ";
+
+/** Where a lead entered the pipeline; stored in `lead.source`. */
+export const PORTAL_SOURCE = "portal_intake";
+export const SOURCE_LABELS: Record<string, string> = { [PORTAL_SOURCE]: "Client portal" };
+export const sourceLabel = (source: string | null) => source ? SOURCE_LABELS[source] ?? source : "Work With Us";
+
 const regions = new Intl.DisplayNames(["en"], { type: "region" });
 export function inquiryCountry(code: string) {
+  if (code === UNKNOWN_COUNTRY) return "Unknown";
   return INQUIRY_COUNTRIES.includes(code) ? regions.of(code) ?? code : code;
 }
 

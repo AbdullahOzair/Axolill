@@ -50,28 +50,58 @@ function Funnel({ title, rows, unit }: { title: string; rows: Bucket[]; unit: st
   );
 }
 
-export function InquiryAnalytics({ data }: { data: Analytics }) {
+/**
+ * A drill-down: the list filters that show exactly the records a card counts.
+ * `{}` means "everything in the period" (Total).
+ */
+export type Drill = { label: string; filters: Record<string, string> };
+export const DRILLS = {
+  total: { label: "All inquiries", filters: {} },
+  new: { label: "New inquiries", filters: { stage: "new" } },
+  qualified: { label: "Qualified leads", filters: { milestone: "qualified" } },
+  meetings: { label: "Leads with meetings booked", filters: { milestone: "meeting" } },
+  proposals: { label: "Proposals sent", filters: { milestone: "proposal" } },
+  converted: { label: "Converted clients", filters: { stage: "converted" } },
+  lost: { label: "Lost leads", filters: { stage: "lost" } },
+  pending: { label: "Pending follow-ups", filters: { followUp: "pending" } },
+  unassigned: { label: "Unassigned open leads", filters: { assignee: "unassigned", open: "1" } },
+  overdue: { label: "Overdue follow-ups", filters: { followUp: "overdue" } },
+  upcoming: { label: "Follow-ups in the next 7 days", filters: { followUp: "upcoming" } },
+  upcomingMeetings: { label: "Leads with upcoming consultations", filters: { milestone: "upcomingMeeting" } },
+} satisfies Record<string, Drill>;
+
+export function InquiryAnalytics({ data, onDrill, active }: { data: Analytics; onDrill?: (drill: Drill) => void; active?: string }) {
   const { metrics: m, visitor: v } = data;
-  const metricRows = [
-    ["Total inquiries", m.total], ["New inquiries", m.new], ["Qualified leads", m.qualified],
-    ["Meetings booked", m.meetings], ["Proposals sent", m.proposals], ["Converted clients", m.convertedClients],
-    ["Lost leads", m.lost], ["Lead-to-client conversion", percent(m.converted, m.total)],
+  const metricRows: [string, number | string, Drill?][] = [
+    ["Total inquiries", m.total, DRILLS.total], ["New inquiries", m.new, DRILLS.new], ["Qualified leads", m.qualified, DRILLS.qualified],
+    ["Meetings booked", m.meetings, DRILLS.meetings], ["Proposals sent", m.proposals, DRILLS.proposals],
+    ["Converted clients", m.convertedClients, DRILLS.converted],
+    ["Lost leads", m.lost, DRILLS.lost], ["Lead-to-client conversion", percent(m.converted, m.total)],
     ["Average first response", m.averageResponseSeconds === null ? "—" :
       m.averageResponseSeconds < 3600 ? Math.round(m.averageResponseSeconds / 60) + " min" : (m.averageResponseSeconds / 3600).toFixed(1) + " hr"],
-    ["Pending follow-ups", m.pending],
-  ] as const;
+    ["Pending follow-ups", m.pending, DRILLS.pending],
+  ];
+  const alerts: [number, string, Drill][] = [
+    [m.new, "new", DRILLS.new], [m.unassigned, "unassigned", DRILLS.unassigned], [m.overdue, "overdue follow-ups", DRILLS.overdue],
+    [m.upcoming, "follow-ups in the next 7 days", DRILLS.upcoming], [m.upcomingMeetings, "upcoming consultations", DRILLS.upcomingMeetings],
+  ];
   return (
     <div className={styles.analytics}>
       <div className={styles.alerts} aria-label="Inquiry notifications">
-        <span><strong>{m.new}</strong> new</span>
-        <span><strong>{m.unassigned}</strong> unassigned</span>
-        <span><strong>{m.overdue}</strong> overdue follow-ups</span>
-        <span><strong>{m.upcoming}</strong> follow-ups in the next 7 days</span>
-        <span><strong>{m.upcomingMeetings}</strong> upcoming consultations</span>
+        {alerts.map(([value, label, drill]) => onDrill
+          ? <button key={label} type="button" className={styles.alert} aria-pressed={active === drill.label}
+            onClick={() => onDrill(drill)} title={"Show " + drill.label.toLowerCase()}><strong>{value}</strong> {label}</button>
+          : <span key={label}><strong>{value}</strong> {label}</span>)}
       </div>
-      <dl className={styles.metrics}>
-        {metricRows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{typeof value === "number" ? count.format(value) : value}</dd></div>)}
-      </dl>
+      <ul className={styles.metrics}>
+        {metricRows.map(([label, value, drill]) => {
+          const body = <><span className={styles.metricLabel}>{label}</span>
+            <strong className={styles.metricValue}>{typeof value === "number" ? count.format(value) : value}</strong></>;
+          return <li key={label}>{drill && onDrill
+            ? <button type="button" aria-pressed={active === drill.label} onClick={() => onDrill(drill)} title={"Show " + drill.label.toLowerCase()}>{body}</button>
+            : <div>{body}</div>}</li>;
+        })}
+      </ul>
       <p className={styles.hint}>UTC date range. Inquiries are grouped by submission date and measured through today. First response uses the first move to Contacted. Meetings booked counts scheduled and completed meetings linked to the cohort.</p>
       <div className={styles.chartGrid}>
         <Funnel title="Visitor funnel" unit="sessions" rows={[

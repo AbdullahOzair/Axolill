@@ -55,9 +55,29 @@
 .alerts strong { color: var(--foreground); }
 
 .metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 8.4rem),1fr)); gap: .5rem; }
-.metrics > div { display: grid; gap: .35rem; align-content: space-between; min-width: 0; padding: .66rem; border: 1px solid var(--border); border-radius: .65rem; background: var(--card); }
-.metrics dt { color: var(--muted-foreground); font-size: .78rem; }
-.metrics dd { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 1.25rem; }
+.metrics > li { display: grid; min-width: 0; }
+.metrics :is(button, div) { display: grid; gap: .35rem; align-content: space-between; min-width: 0; padding: .66rem; text-align: start;
+  border: 1px solid var(--border); border-radius: .65rem; background: var(--card); color: inherit; font: inherit; }
+.metricLabel { color: var(--muted-foreground); font-size: .78rem; }
+.metricValue { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 1.25rem; }
+/* Drill-down cards: clickable, and the active one stays marked. */
+.metrics button, .alert { cursor: pointer; transition: border-color 150ms, background-color 150ms; }
+.metrics button:hover { border-color: var(--status-info, var(--ring)); background: var(--admin-hover, var(--muted)); }
+.metrics button[aria-pressed="true"] { border-color: var(--ring); box-shadow: inset 0 0 0 1px var(--ring); }
+.alert { padding: .1rem .45rem; border: 1px solid transparent; border-radius: 999px; background: none; color: inherit; font: inherit; }
+.alert:hover { border-color: var(--border); background: var(--admin-hover, var(--muted)); }
+.alert[aria-pressed="true"] { border-color: var(--ring); color: var(--foreground); }
+.focus { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .4rem .65rem; border: 1px solid var(--ring);
+  border-radius: .56rem; font-size: .85rem; }
+.focus button { color: var(--muted-foreground); text-decoration: underline; text-underline-offset: 3px; }
+.clickRow { cursor: pointer; transition: background-color 150ms; }
+.clickRow:hover { background: var(--admin-hover, var(--muted)); }
+.links { display: grid; gap: .5rem; font-size: .86rem; }
+.links > li { display: grid; grid-template-columns: 6.5rem 1fr; gap: .5rem; align-items: start; }
+.links > li > span:first-child { color: var(--muted-foreground); font-size: .78rem; padding-top: .1rem; }
+.links em { color: var(--muted-foreground); font-style: normal; }
+.links a { color: var(--brand-secondary, var(--primary)); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.linkList { display: grid; gap: .3rem; }
 .chartGrid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 18rem),1fr)); gap: .65rem; }
 .chart :is(ul,ol) { display: grid; gap: .45rem; max-height: 18rem; overflow-y: auto; }
 .chart li { display: grid; gap: .26rem; }

@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { badRequest, db, json, requireAdmin } from "@/lib/api";
 import { withApiErrors } from "@/lib/http-security";
+import { PORTAL_SOURCE, SOURCE_LABELS, UNKNOWN_COUNTRY } from "@/lib/inquiries";
 import { endOfDate } from "@/lib/inquiry-admin";
 import { loadInquirySettings } from "@/lib/inquiry-server";
 
@@ -31,7 +32,8 @@ export const GET = withApiErrors("GET inquiry analytics", async function GET(req
   const database = db();
   const settings = await loadInquirySettings();
   const cohort = sql`with cohort as (
-    select i.*, l.createdAt, coalesce(l.source, 'Work With Us') as source
+    select i.*, l.createdAt,
+      case when l.source=${PORTAL_SOURCE} then ${SOURCE_LABELS[PORTAL_SOURCE]} else coalesce(l.source, 'Work With Us') end as source
     from inquiry i join lead l on l.id=i.id where l.createdAt>=${from} and l.createdAt<${to}
   )`;
 
@@ -66,7 +68,8 @@ export const GET = withApiErrors("GET inquiry analytics", async function GET(req
     database.all<TypeBucket>(sql`${cohort} select type label,count(*) value,count(convertedAt) converted from cohort group by type order by type`),
     database.all<Bucket>(sql`${cohort} select strftime(${period},createdAt,'unixepoch') label,count(*) value from cohort group by label order by label`),
     database.all<Bucket>(sql`${cohort} select country label,count(*) value from cohort group by country order by value desc,label`),
-    database.all<Bucket>(sql`${cohort} select case when country=${settings.domesticCountry} then 'Domestic' else 'International' end label,count(*) value from cohort group by label`),
+    database.all<Bucket>(sql`${cohort} select case when country=${settings.domesticCountry} then 'Domestic'
+      when country=${UNKNOWN_COUNTRY} then 'Unknown' else 'International' end label,count(*) value from cohort group by label`),
     database.all<Bucket>(sql`${cohort} select s.label,count(distinct s.inquiryId) value from inquiry_service s join cohort c on c.id=s.inquiryId
       group by s.label order by value desc,s.label limit 12`),
     database.all<Bucket>(sql`${cohort} select source label,count(*) value from cohort group by source order by value desc,source limit 12`),

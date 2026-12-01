@@ -4,8 +4,10 @@ import { and, asc, count, desc, eq, getTableColumns, gte, lt, sql, type SQL } fr
 import { z } from "zod";
 
 import { db } from "@/lib/api";
-import { inquiry, inquiryActivity, inquiryNote, inquiryService, lead, meeting, teamMember, user } from "@/lib/db/schema";
-import { INQUIRY_PRIORITIES, INQUIRY_STAGES, INQUIRY_TYPES, inquiryCountry } from "@/lib/inquiries";
+import {
+  inquiry, inquiryActivity, inquiryNote, inquiryService, lead, leadAttachment, meeting, project, quotation, teamMember, user,
+} from "@/lib/db/schema";
+import { INQUIRY_PRIORITIES, INQUIRY_STAGES, INQUIRY_TYPES, PORTAL_SOURCE, inquiryCountry, sourceLabel } from "@/lib/inquiries";
 import { countryCode } from "@/lib/inquiry-validation";
 
 const filters = z.object({
@@ -15,6 +17,11 @@ const filters = z.object({
   priority: z.enum(INQUIRY_PRIORITIES).optional(),
   country: countryCode.optional(),
   assignee: z.string().max(160).optional(),
+  channel: z.enum(["portal", "website"]).optional(),
+  // Drill-downs from the metric cards; each matches the analytics definition exactly.
+  milestone: z.enum(["qualified", "proposal", "meeting", "upcomingMeeting"]).optional(),
+  followUp: z.enum(["pending", "overdue", "upcoming"]).optional(),
+  open: z.literal("1").optional(),
   from: z.iso.date().optional(),
   to: z.iso.date().optional(),
   sort: z.enum(["newest", "oldest", "name", "followUp"]).default("newest"),
@@ -40,12 +47,37 @@ export const inquiryFields = {
   })(),
   name: lead.name, email: lead.email, company: lead.company, description: lead.message,
   source: lead.source, createdAt: lead.createdAt, updatedAt: lead.updatedAt, assignee: teamMember.name,
+  // Client-portal briefs carry these on the lead row; Work With Us leaves them empty.
+  clientId: lead.clientId, budgetRange: lead.budgetRange, packageName: lead.packageName, wantsCall: lead.wantsCall,
 };
 
 export const baseInquiries = () => db().select(inquiryFields).from(inquiry)
   .innerJoin(lead, eq(lead.id, inquiry.id)).leftJoin(teamMember, eq(teamMember.id, inquiry.assigneeId));
 
-export async function listInquiries(filter: z.infer<typeof filters>) {
+type Filters = z.infer<typeof filters>;
+
+/** Same definitions as the analytics route's metrics, so a card's count equals its list. */
+function milestoneRule(milestone: NonNullable<Filters["milestone"]>) {
+  if (milestone === "meeting") {
+    return sql`exists (select 1 from ${meeting} where ${meeting.leadId} = ${inquiry.id} and ${meeting.status} in ('scheduled','completed'))`;
+  }
+  if (milestone === "upcomingMeeting") {
+    return sql`exists (select 1 from ${meeting} where ${meeting.leadId} = ${inquiry.id} and ${meeting.status} = 'scheduled'
+      and ${meeting.scheduledAt} >= ${Math.floor(Date.now() / 1000)})`;
+  }
+  return sql`exists (select 1 from ${inquiryActivity} where ${inquiryActivity.inquiryId} = ${inquiry.id}
+    and ${inquiryActivity.kind} = 'stage' and ${inquiryActivity.newStage} = ${milestone})`;
+}
+
+function followUpRule(followUp: NonNullable<Filters["followUp"]>) {
+  const now = Math.floor(Date.now() / 1000);
+  const open = sql`${inquiry.stage} not in ('converted','lost')`;
+  if (followUp === "overdue") return sql`${open} and ${inquiry.followUpAt} < ${now}`;
+  if (followUp === "upcoming") return sql`${open} and ${inquiry.followUpAt} between ${now} and ${now + 7 * 86_400}`;
+  return sql`${open} and ${inquiry.followUpAt} is not null`;
+}
+
+export async function listInquiries(filter: Filters) {
   const rules: (SQL | undefined)[] = [
     filter.stage && eq(inquiry.stage, filter.stage) || undefined,
     filter.type && eq(inquiry.type, filter.type) || undefined,
@@ -54,6 +86,11 @@ export async function listInquiries(filter: z.infer<typeof filters>) {
     filter.from && gte(lead.createdAt, new Date(filter.from + "T00:00:00Z")) || undefined,
     filter.to && lt(lead.createdAt, endOfDate(filter.to)) || undefined,
     filter.assignee ? (filter.assignee === "unassigned" ? sql`${inquiry.assigneeId} is null` : eq(inquiry.assigneeId, filter.assignee)) : undefined,
+    filter.channel === "portal" ? eq(lead.source, PORTAL_SOURCE) :
+      filter.channel === "website" ? sql`coalesce(${lead.source}, '') <> ${PORTAL_SOURCE}` : undefined,
+    filter.milestone && milestoneRule(filter.milestone),
+    filter.followUp && followUpRule(filter.followUp),
+    filter.open && sql`${inquiry.stage} not in ('converted','lost')`,
   ];
   if (filter.q) {
     const phrase = filter.q.toLowerCase();
@@ -102,7 +139,8 @@ export async function inquireDetail(id: string) {
   const current = await baseInquiries().where(eq(inquiry.id, id)).get();
   if (!current) return null;
   const database = db();
-  const [services, activity, notes, meetings, matchingClients, team] = await Promise.all([
+  const linkedClientId = current.convertedClientId ?? current.clientId;
+  const [services, activity, notes, meetings, matchingClients, team, attachments, quotations, linkedClient, linkedProject] = await Promise.all([
     database.select({ serviceId: inquiryService.serviceId, label: inquiryService.label, group: inquiryService.group })
       .from(inquiryService).where(eq(inquiryService.inquiryId, id)).orderBy(asc(inquiryService.label)),
     database.select({
@@ -117,8 +155,20 @@ export async function inquireDetail(id: string) {
     database.select({ id: user.id, name: user.name, email: user.email })
       .from(user).where(and(eq(user.role, "client"), sql`lower(${user.email}) = ${current.email.toLowerCase()}`)),
     database.select({ id: teamMember.id, name: teamMember.name }).from(teamMember).orderBy(asc(teamMember.name)),
+    database.select({ id: leadAttachment.id, name: leadAttachment.name, r2Key: leadAttachment.r2Key, sizeBytes: leadAttachment.sizeBytes })
+      .from(leadAttachment).where(eq(leadAttachment.leadId, id)).orderBy(asc(leadAttachment.createdAt)),
+    database.select({ id: quotation.id, number: quotation.number, revision: quotation.revision, status: quotation.status,
+      currency: quotation.currency, digits: quotation.digits, oneTime: quotation.oneTime, monthly: quotation.monthly })
+      .from(quotation).where(and(eq(quotation.leadId, id), eq(quotation.deleted, false))).orderBy(desc(quotation.createdAt)),
+    linkedClientId ? database.select({ id: user.id, name: user.name, email: user.email }).from(user)
+      .where(eq(user.id, linkedClientId)).get() : undefined,
+    current.convertedProjectId ? database.select({ id: project.id, name: project.name }).from(project)
+      .where(eq(project.id, current.convertedProjectId)).get() : undefined,
   ]);
-  return { inquiry: current, services, activity, notes, meetings, matchingClients, team };
+  return {
+    inquiry: current, services, activity, notes, meetings, matchingClients, team, attachments, quotations,
+    linkedClient: linkedClient ?? null, linkedProject: linkedProject ?? null,
+  };
 }
 
 type CsvRow = Awaited<ReturnType<typeof listInquiries>>["rows"][number];
@@ -132,6 +182,6 @@ export function inquiryCsv(rows: CsvRow[]) {
     "Status", "Priority", "Assignee", "Submitted UTC", "Follow-up UTC", "Source"];
   return [header, ...rows.map((row) => [
     row.reference, row.name, row.email, row.phone, row.company, row.type, row.services.join(", "), inquiryCountry(row.country),
-    row.budget, row.currency, row.stage, row.priority, row.assignee, row.createdAt, row.followUpAt, row.source,
+    row.budget ?? row.budgetRange, row.currency, row.stage, row.priority, row.assignee, row.createdAt, row.followUpAt, sourceLabel(row.source),
   ])].map((row) => row.map(cell).join(",")).join("\r\n");
 }

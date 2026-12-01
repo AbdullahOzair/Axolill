@@ -1,9 +1,9 @@
-import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 
-import { LeadsView } from "@/components/admin/leads-view";
-
-export const metadata: Metadata = { title: "Leads — Axonill Admin" };
-
+/**
+ * The old "Contact leads" page. Client-portal briefs now live in the same pipeline
+ * as Work With Us inquiries, so old links and bookmarks land there.
+ */
 export default function AdminLeadsPage() {
-  return <LeadsView />;
+  redirect("/admin/conversions");
 }
