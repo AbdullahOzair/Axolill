@@ -6,7 +6,7 @@ import { BookingProvider } from "@/components/booking-provider";
 import { CursorSpotlightProvider } from "@/components/cursor-spotlight";
 
 /**
- * Marketing + client chrome: navbar, footer, page loader, back-to-top.
+ * Shared site chrome with route-specific marketing and client headers.
  *
  * Covers /, /login, /signup, /portal, /portal/book. The admin dashboard is
  * deliberately NOT in this group — it has its own sidebar + top bar.

@@ -14,8 +14,15 @@ import { lead, leadAttachment, meeting, user } from "@/lib/db/schema";
 import { MAX_UPLOAD_BYTES, safeFileName, uploadFileToR2 } from "@/lib/r2-upload";
 import { securityEvent, withApiErrors } from "@/lib/http-security";
 import { limitEndpoint } from "@/lib/rate-limit";
+import { listPortalRequests } from "@/lib/portal-requests";
 
 export const dynamic = "force-dynamic";
+
+export const GET = withApiErrors("GET /api/portal/intake", async function GET() {
+  const auth = await requireClient();
+  if (auth instanceof Response) return auth;
+  return json({ requests: await listPortalRequests(auth.user.id) });
+});
 
 const MAX_ATTACHMENTS = 8;
 const MAX_TOTAL_BYTES = 30 * 1024 * 1024;
@@ -167,7 +174,7 @@ export const POST = withApiErrors("POST /api/portal/intake", async function POST
         message: buildLeadMessage(fields),
         wantsCall: fields.wantsCall,
         status: "new",
-        source: "portal_intake",
+        source: "portal_intake_pending",
       });
   } catch {
     securityEvent("intake_write_failed");
@@ -208,29 +215,20 @@ export const POST = withApiErrors("POST /api/portal/intake", async function POST
     }
   }
 
-  if (fields.wantsCall) {
-    try {
-      await db()
-        .insert(meeting)
-        .values({
-          id: newId(),
-          leadId,
-          clientId: auth.user.id,
-          projectId: null,
-          title: `Intro call — ${fields.projectName}`,
-          attendeeName: auth.user.name,
-          attendeeEmail: auth.user.email,
-          scheduledAt: defaultScheduledAt(),
-          meetingUrl: null,
-          status: "requested",
-          googleEventId: null,
-          provider: "google_meet",
-        });
-    } catch {
-      securityEvent("intake_meeting_write_failed");
-      await rollbackIntake(leadId, uploadedKeys);
-      return badRequest("Could not request an intro call");
-    }
+  try {
+    const database = db();
+    const publish = database.update(lead).set({ source: "portal_intake" }).where(eq(lead.id, leadId));
+    if (fields.wantsCall) {
+      await database.batch([publish, database.insert(meeting).values({
+        id: newId(), leadId, clientId: auth.user.id, projectId: null,
+        title: "Intro call: " + fields.projectName, attendeeName: auth.user.name, attendeeEmail: auth.user.email,
+        scheduledAt: defaultScheduledAt(), meetingUrl: null, status: "requested", provider: "google_meet",
+      })]);
+    } else await publish;
+  } catch {
+    securityEvent("intake_publish_failed");
+    await rollbackIntake(leadId, uploadedKeys);
+    return badRequest("Could not submit your project brief");
   }
 
   return json({ leadId }, 201);

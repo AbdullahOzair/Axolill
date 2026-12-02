@@ -185,7 +185,7 @@ async function loadAdmin(): Promise<AdminData> {
 
 /* ═══════════════════════ LeadsView (root) ═══════════════════════ */
 
-export function LeadsView() {
+export function LeadsView({connect}:{connect?:string}) {
   const { data, error, loading, reload } = useLoader<AdminData>(loadAdmin);
   const [filter, setFilter] = React.useState<"all" | LeadStatus>("all");
 
@@ -237,7 +237,7 @@ export function LeadsView() {
     filter === "all" ? leads : leads.filter((l) => l.status === filter);
 
   // ── open detail ───────────────────────────────────────────────
-  async function openDetail(l: Lead) {
+  const openDetail = React.useCallback(async (l: Lead) => {
     setSelectedLead(l);
     setDetail(null);
     setDetailLoading(true);
@@ -252,7 +252,15 @@ export function LeadsView() {
     } finally {
       setDetailLoading(false);
     }
-  }
+  }, []);
+
+  const openedDeepLink=React.useRef<string|null>(null);
+  React.useEffect(()=>{
+    const linked=data?.leads.find((item)=>item.id===connect);
+    if (!linked || openedDeepLink.current===linked.id) return;
+    openedDeepLink.current=linked.id;
+    void Promise.resolve().then(()=>openDetail(linked));
+  },[connect,data,openDetail]);
 
   function closeDetail() {
     setSelectedLead(null);

@@ -34,14 +34,14 @@ export default async function AdminDashboardLayout({
         Without this the inset renders on --background, level with the sidebar,
         which is what made both read as one flat surface.
       */}
-      <SidebarInset className="bg-(--admin-canvas)">
+      <SidebarInset className="min-w-0 bg-(--admin-canvas)">
         <AdminTopbar
           name={user.name}
           email={user.email}
           image={user.image ?? null}
         />
         {/* No padding here — AdminPage owns the gutters (--admin-pad-x). */}
-        <div className="flex-1">{children}</div>
+        <div className="min-w-0 flex-1">{children}</div>
       </SidebarInset>
     </SidebarProvider>
   );

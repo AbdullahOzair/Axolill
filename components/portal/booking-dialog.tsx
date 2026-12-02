@@ -37,7 +37,7 @@ export function BookingDialog({ open, onOpenChange, projectId, onSent }: {
     <Dialog open={open} onOpenChange={(next) => {
       if (!submittingRef.current) onOpenChange(next);
     }}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="portal-booking sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Book a Google Meet</DialogTitle>
           <DialogDescription>

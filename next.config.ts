@@ -5,6 +5,14 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   async headers() {
     return [
+      { source: "/connect-sw.js", headers: [{ key: "Cache-Control", value: "no-cache" },
+        { key: "Service-Worker-Allowed", value: "/" }] },
+      { source: "/connect/:path*", headers: [{ key: "Cache-Control", value: "private, no-store" },
+        { key: "X-Robots-Tag", value: "noindex, nofollow" }] },
+      ...["/portal/:path*", "/workspace"].map((source) => ({ source, headers: [
+        { key: "Cache-Control", value: "private, no-store, max-age=0, must-revalidate" },
+        { key: "X-Robots-Tag", value: "noindex, nofollow" },
+      ] })),
       {
         source: "/:path*",
         headers: [

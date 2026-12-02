@@ -758,3 +758,55 @@ export const quotationPayment = sqliteTable("quotation_payment", {
   receivedOn: text("receivedOn").notNull(),
   createdBy: text("createdBy").references(() => user.id, { onDelete: "set null" }),
 }, (t) => [uniqueIndex("quotation_payment_receipt_uq").on(t.conversionId, t.receipt)]);
+export const connectNotification = sqliteTable("connect_notification", {
+  id: text("id").primaryKey().default(sql`(lower(hex(randomblob(16))))`),
+  userId: text("userId").notNull().references(() => user.id, { onDelete: "cascade" }),
+  event: text("event").notNull(),
+  category: text("category").notNull(),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+  entity: text("entity").notNull(),
+  entityId: text("entityId").notNull(),
+  key: text("key").notNull(),
+  readAt: integer("readAt"),
+  archivedAt: integer("archivedAt"),
+  createdAt: integer("createdAt").notNull().default(sql`(unixepoch())`),
+  dispatchedAt: integer("dispatchedAt"),
+}, (t) => [index("connect_notification_feed_idx").on(t.userId, t.archivedAt, t.createdAt),
+  index("connect_notification_outbox_idx").on(t.dispatchedAt, t.createdAt),
+  uniqueIndex("connect_notification_recipient_event_uq").on(t.userId, t.key)]);
+
+export const connectPreference = sqliteTable("connect_preference", {
+  userId: text("userId").primaryKey().references(() => user.id, { onDelete: "cascade" }),
+  config: text("config", { mode: "json" }).$type<import("@/lib/connect-model").ConnectPreferences>().notNull(),
+});
+
+export const connectDevice = sqliteTable("connect_device", {
+  id: text("id").primaryKey(),
+  userId: text("userId").notNull().references(() => user.id, { onDelete: "cascade" }),
+  sessionId: text("sessionId").notNull().references(() => session.id, { onDelete: "cascade" }),
+  endpoint: text("endpoint").notNull().unique(),
+  p256dh: text("p256dh").notNull(),
+  authSecret: text("authSecret").notNull(),
+  label: text("label").notNull(),
+  browser: text("browser").notNull(),
+  platform: text("platform").notNull(),
+  active: integer("active", { mode: "boolean" }).notNull().default(true),
+  createdAt: integer("createdAt").notNull().default(sql`(unixepoch())`),
+  updatedAt: integer("updatedAt").notNull().default(sql`(unixepoch())`),
+  succeededAt: integer("succeededAt"),
+  failedAt: integer("failedAt"),
+}, (t) => [index("connect_device_user_idx").on(t.userId, t.active),
+  index("connect_device_session_idx").on(t.sessionId)]);
+
+export const connectDelivery = sqliteTable("connect_delivery", {
+  id: text("id").primaryKey(),
+  notificationId: text("notificationId").notNull().references(() => connectNotification.id, { onDelete: "cascade" }),
+  deviceId: text("deviceId").notNull().references(() => connectDevice.id, { onDelete: "cascade" }),
+  status: text("status").notNull().default("pending"),
+  attempts: integer("attempts").notNull().default(0),
+  nextAt: integer("nextAt").notNull().default(sql`(unixepoch())`),
+  lease: text("lease"),
+  lastCode: integer("lastCode"),
+}, (t) => [uniqueIndex("connect_delivery_device_uq").on(t.notificationId, t.deviceId),
+  index("connect_delivery_pending_idx").on(t.status, t.nextAt)]);

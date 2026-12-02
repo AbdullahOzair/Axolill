@@ -28,14 +28,14 @@ function recentRange(preset: Exclude<Preset, "Custom">): Range {
   return { from, to };
 }
 
-export function ConversionsView() {
+export function ConversionsView({connect}:{connect?:string}) {
   const [revision, setRevision] = useState(0);
   const [view, setView] = useState<"table" | "board">("table");
   const [page, setPage] = useState(1);
   const [preset, setPreset] = useState<Preset>("Last 30 days");
   const [range, setRange] = useState<Range>(() => recentRange("Last 30 days"));
   const [filters, setFilters] = useState<Record<string, string>>({});
-  const [selected, open] = useState<{ id: string; stage?: InquiryStage }>();
+  const [selected, open] = useState<{ id: string; stage?: InquiryStage } | undefined>(connect?{id:connect}:undefined);
   const [moving, setMoving] = useState<string>();
   const [error, setError] = useState("");
   const [settings, showSettings] = useState(false);

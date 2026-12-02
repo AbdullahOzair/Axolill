@@ -1,0 +1,148 @@
+"use client";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
+import Link from "next/link";
+import { ClipboardList, FileText, FolderOpen, Home, Menu, Users } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { useConnectInstallCapture } from "./install";
+import "./connect.css";
+
+export const connectChanged = () => window.dispatchEvent(new Event("connect-changed"));
+
+type ConnectAccount = { area: "/admin" | "/portal"; unread: number; hasProjects: boolean };
+const ConnectAccountContext = createContext<ConnectAccount | null>(null);
+
+export function useConnectUnread(area: ConnectAccount["area"]) {
+  const account = useContext(ConnectAccountContext);
+  return account?.area === area ? account.unread : 0;
+}
+
+export function ConnectRuntime({ children }: { children: ReactNode }) {
+  const path = usePathname();
+  const admin = path === "/admin" || path.startsWith("/admin/") && path !== "/admin/login";
+  const workspace = admin || path === "/portal" || path.startsWith("/portal/");
+  const root = admin ? "/admin" : "/portal";
+  const [account, setAccount] = useState<ConnectAccount | null>(null);
+  const [update, setUpdate] = useState<ServiceWorker | null>(null);
+  const [notice, setNotice] = useState("");
+  const [more, setMore] = useState(false);
+  useConnectInstallCapture();
+
+  useEffect(() => {
+    const sw = navigator.serviceWorker;
+    if (!sw) return;
+    let registration: ServiceWorkerRegistration | undefined;
+    let checkingWorker: ServiceWorker | null = null;
+    let alive = true;
+    let lastCheck = 0;
+    const inspect = () => {
+      if (!alive || !registration) return;
+      if (registration.waiting && sw.controller) setUpdate(registration.waiting);
+      if (registration.installing && registration.installing !== checkingWorker) {
+        checkingWorker?.removeEventListener("statechange", inspect);
+        checkingWorker = registration.installing;
+        checkingWorker.addEventListener("statechange", inspect);
+      }
+    };
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.type === "CONNECT_OPEN" && /^\/connect\/open\/[a-f0-9]{32}$/i.test(event.data.path)) setNotice(event.data.path);
+    };
+    const checkForUpdate = () => {
+      if (!registration || document.hidden || Date.now() - lastCheck < 60_000) return;
+      lastCheck = Date.now();
+      inspect();
+      void registration.update().catch(() => undefined);
+    };
+    const onControllerChange = () => setUpdate(null);
+    sw.addEventListener("message", onMessage);
+    sw.addEventListener("controllerchange", onControllerChange);
+    document.addEventListener("visibilitychange", checkForUpdate);
+    window.addEventListener("online", checkForUpdate);
+    void sw.register("/connect-sw.js", { scope: "/", updateViaCache: "none" }).then((value) => {
+      if (!alive) return;
+      registration = value;
+      lastCheck = Date.now();
+      inspect();
+      value.addEventListener("updatefound", inspect);
+    }).catch(() => undefined);
+    return () => {
+      alive = false;
+      registration?.removeEventListener("updatefound", inspect);
+      checkingWorker?.removeEventListener("statechange", inspect);
+      sw.removeEventListener("message", onMessage);
+      sw.removeEventListener("controllerchange", onControllerChange);
+      document.removeEventListener("visibilitychange", checkForUpdate);
+      window.removeEventListener("online", checkForUpdate);
+    };
+  }, []);
+  useEffect(() => {
+    if (!workspace) return;
+    let alive = true;
+    async function refresh() {
+      if (document.hidden) return;
+      try {
+        const response = await fetch("/api/connect?count=1", { cache: "no-store" });
+        if (!alive) return;
+        const account = response.ok ? await response.json() as {unread:number;hasProjects:boolean} : null;
+        if (!alive) return;
+        const count=account?.unread??0;
+        setAccount({ area: root, unread: count, hasProjects: Boolean(account?.hasProjects) });
+        if (count) await navigator.setAppBadge?.(count);
+        else await navigator.clearAppBadge?.();
+      } catch { /* Browser badges are optional. */ }
+    }
+    void refresh();
+    const timer = window.setInterval(refresh, 45000);
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("connect-changed", refresh);
+    document.body.classList.add("connect-workspace");
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("connect-changed", refresh);
+      document.body.classList.remove("connect-workspace");
+    };
+  }, [workspace, path, root]);
+  const hasProjects = account?.area === "/portal" && account.hasProjects;
+  const portalSection = (id: string) => `${path === "/portal" ? "" : "/portal"}#${id}`;
+  const links = admin
+    ? [{ label: "Home", url: root, icon: Home }, { label: "Clients", url: "/admin/clients", icon: Users }, { label: "Projects", url: "/admin/projects", icon: FolderOpen }]
+    : [{ label: "Home", url: root, icon: Home }, { label: hasProjects ? "Projects" : "Meetings", url: portalSection(hasProjects ? "connect-projects" : "connect-meetings"), icon: hasProjects ? FolderOpen : ClipboardList }, { label: "Requests", url: "/portal/requests", icon: ClipboardList }, { label: "Quotations", url: "/portal/quotations", icon: FileText }];
+  return <ConnectAccountContext.Provider value={workspace ? account : null}>
+    {children}
+    {workspace && <>
+      <nav className="connect-bottom" aria-label="Workspace shortcuts">
+        {links.map(({ label, url, icon: Icon }) => <Link key={label} href={url} aria-current={url === path || (url !== root && path.startsWith(`${url}/`)) ? "page" : undefined}><Icon size={18} aria-hidden="true" />{label}</Link>)}
+        <button type="button" onClick={() => setMore(true)} aria-expanded={more}><Menu size={18}/>More</button>
+      </nav>
+      <Dialog open={more} onOpenChange={setMore}>
+        <DialogContent className="connect-dialog"><DialogTitle>Workspace menu</DialogTitle><DialogDescription>Go to a section of Axonill Connect.</DialogDescription>
+          <div className="connect-menu">
+            {(admin ? [["Quotations","/admin/quotations"],["Inquiries","/admin/conversions"],["Contact leads","/admin/leads"],["Meetings","/admin/meetings"],["Calendar settings","/admin/settings/calendar"],["Invoices by project","/admin/projects"]]
+              : [["Project brief or progress","/portal"],["Start a new project request","/portal/requests/new"],["Quotations","/portal/quotations"],...(hasProjects ? [["Milestones",portalSection("connect-milestones")],["Files",portalSection("connect-files")],["Invoices",portalSection("connect-invoices")]] : []),["Meetings",portalSection("connect-meetings")],["Scheduling calendar","/portal/book"]])
+              .map(([label,url]) =>
+                <Link key={label} href={url} onClick={() => setMore(false)}>{label}</Link>)}
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>}
+    {(notice || (workspace && update)) && <aside className="connect-update" aria-live="polite">
+      {notice ? <><span>Notification ready to open.</span><Link href={notice} prefetch={false} onClick={() => setNotice("")}>Open</Link><button onClick={() => setNotice("")}>Dismiss</button></>
+        : <><span>App update available. Save your work before refreshing.</span><button onClick={() => {
+          if (!window.confirm("Refresh Axonill Connect now? Save any unfinished work first.")) return;
+          navigator.serviceWorker.addEventListener("controllerchange", () => window.location.reload(), { once: true });
+          update?.postMessage("CONNECT_ACTIVATE");
+        }}>Refresh</button><button onClick={() => setUpdate(null)}>Later</button></>}
+    </aside>}
+  </ConnectAccountContext.Provider>;
+}
+
+export function ConnectHeading({ title, children }: { title: string; children: ReactNode }) {
+  const path = usePathname();
+  const root = path.startsWith("/admin/") ? "/admin" : "/portal";
+  return <section className="connect-page">
+    <header><div><Link href={root}>Workspace</Link><h1>{title}</h1></div>
+    </header>{children}
+  </section>;
+}

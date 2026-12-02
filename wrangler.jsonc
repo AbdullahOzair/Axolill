@@ -6,14 +6,17 @@
   // Keep the .workers.dev subdomain active alongside the custom domain.
   "workers_dev": true,
   // Built by `opennextjs-cloudflare build` — does not exist until you run it.
-  "main": ".open-next/worker.js",
+  "main": "connect-worker.ts",
+  "triggers": { "crons": ["* * * * *"] },
   // Keep the existing compatibility behavior during the adapter upgrade.
   "compatibility_date": "2026-07-08",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
 
   "assets": {
     "directory": ".open-next/assets",
-    "binding": "ASSETS"
+    "binding": "ASSETS",
+    "run_worker_first": ["/connect-sw.js"],
+    "html_handling": "none"
   },
 
   "routes": [

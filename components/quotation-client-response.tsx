@@ -8,15 +8,15 @@ export function PrintQuotation() {
   return <Button variant="outline" onClick={()=>window.print()}>Print document</Button>;
 }
 
-export function QuotationClientResponse({ token, status }: {token:string;status:QuoteStatus}) {
+export function QuotationClientResponse({ token, endpoint, status }: {token?:string;endpoint?:string;status:QuoteStatus}) {
   const router = useRouter();
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
   const [saved,setSaved] = useState(false);
-  const url = "/api/quotations/share/" + token;
+  const url = endpoint ?? "/api/quotations/share/" + token;
   useEffect(()=>{
-    if (status==="sent") void fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"view"})}).catch(()=>{});
-  },[url,status]);
+    if (token && status==="sent") void fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"view"})}).catch(()=>{});
+  },[url,status,token]);
 
   async function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();

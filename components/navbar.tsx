@@ -12,6 +12,7 @@ import { BrandMark } from "@/components/brand-mark";
 import { BookingLink } from "@/components/booking-provider";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { MobileAuth, UserMenu } from "@/components/user-menu";
+import { PortalHeader } from "@/components/portal/portal-header";
 import { MagneticButton } from "@/components/magnetic-button";
 import {
   Sheet,
@@ -164,6 +165,11 @@ function BookCallButton({
 /* ───────────────────────────── Navbar ──────────────────────────── */
 
 export function Navbar() {
+  const pathname = usePathname();
+  return pathname === "/portal" || pathname.startsWith("/portal/") ? <PortalHeader /> : <MarketingNavbar />;
+}
+
+function MarketingNavbar() {
   const [scrolled, setScrolled] = React.useState(false);
   const [open, setOpen] = React.useState(false);
 

@@ -119,9 +119,10 @@ const EMPTY: Draft = {
   description: "",
 };
 
-export function MeetingsView() {
+export function MeetingsView({connect}:{connect?:string}) {
   const { data, error, loading, reload } = useLoader<MeetingsData>(loadMeetings);
-  const meetings = data?.meetings ?? [];
+  const [focused,setFocused]=React.useState(connect);
+  const meetings = (data?.meetings ?? []).filter((item)=>!focused||item.id===focused);
   const clients = React.useMemo(() => data?.clients ?? [], [data]);
   const projects = React.useMemo(() => data?.projects ?? [], [data]);
 
@@ -388,6 +389,7 @@ export function MeetingsView() {
         </div>
       )}
 
+      {focused&&<Button variant="outline" size="sm" onClick={()=>setFocused(undefined)} className="mb-3">View all meetings</Button>}
       <DataTable<Meeting>
         rows={meetings}
         columns={columns}

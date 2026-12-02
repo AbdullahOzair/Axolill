@@ -1,8 +1,9 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter, Poppins } from "next/font/google";
 import "./globals.css";
 
 import { ThemeProvider } from "@/components/theme-provider";
+import { ConnectRuntime } from "@/components/connect/runtime";
 import { Toaster } from "@/components/ui/sonner";
 
 const inter = Inter({
@@ -23,6 +24,8 @@ const TITLE = "Axonill — Innovating Digital Experiences.";
 const DESCRIPTION =
   "Axonill designs and builds premium digital products — strategy, design, and engineering under one roof.";
 
+export const viewport: Viewport = { themeColor: "#101B2C", viewportFit: "cover" };
+
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: TITLE,
@@ -31,8 +34,9 @@ export const metadata: Metadata = {
   // but declaring them keeps the OG/twitter cards explicit.
   icons: {
     icon: "/icon.png",
-    apple: "/apple-icon.png",
+    apple: "/icons/apple-touch-icon.png",
   },
+  appleWebApp: { capable: true, title: "Axonill Connect", statusBarStyle: "default" },
   openGraph: {
     type: "website",
     siteName: "Axonill",
@@ -74,7 +78,7 @@ export default function RootLayout({
           defaultTheme="system"
           enableSystem
         >
-          {children}
+          <ConnectRuntime>{children}</ConnectRuntime>
           <Toaster position="bottom-right" richColors closeButton />
         </ThemeProvider>
       </body>

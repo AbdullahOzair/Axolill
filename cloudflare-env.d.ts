@@ -22,6 +22,9 @@ declare global {
     CAL_WEBHOOK_SECRET: string;
     /** Optional AES-256 key for Calendar tokens, encoded as 64 hex characters. */
     GOOGLE_CALENDAR_TOKEN_KEY?: string;
+    NEXT_PUBLIC_VAPID_PUBLIC_KEY?: string;
+    VAPID_PRIVATE_KEY?: string;
+    VAPID_SUBJECT?: string;
   }
 }
 

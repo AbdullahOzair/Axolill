@@ -50,13 +50,13 @@ type Draft = {
 
 const EMPTY: Draft = { clientId: "", name: "", service: "", targetDate: "" };
 
-export function ProjectsView() {
+export function ProjectsView({connect}:{connect?:string}) {
   const { data, error, loading, reload } = useLoader<ProjectsData>(loadProjects);
   const projects = data?.projects ?? [];
   // Stable identity — `clientName` below is a dependency of the render path.
   const clients = React.useMemo(() => data?.clients ?? [], [data]);
 
-  const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  const [selectedId, setSelectedId] = React.useState<string | null>(connect??null);
   const [open, setOpen] = React.useState(false);
   const [draft, setDraft] = React.useState<Draft>(EMPTY);
   const [saving, setSaving] = React.useState(false);

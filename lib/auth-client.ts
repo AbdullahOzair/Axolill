@@ -127,7 +127,12 @@ const signUp = {
 };
 
 async function signOut() {
-	return postJson<unknown>("/sign-out");
+	const result = await postJson<unknown>("/sign-out");
+	if (!result.error && typeof navigator !== "undefined") {
+		navigator.serviceWorker?.controller?.postMessage("CONNECT_SIGNED_OUT");
+		void navigator.clearAppBadge?.().catch(() => undefined);
+	}
+	return result;
 }
 
 const twoFactor = {
