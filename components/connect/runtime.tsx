@@ -1,5 +1,5 @@
 "use client";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { ClipboardList, FolderOpen, Home, Menu, MessageSquare, Users } from "lucide-react";
@@ -21,13 +21,16 @@ export function useConnectUnread(area: ConnectAccount["area"]) {
 
 export function ConnectRuntime({ children }: { children: ReactNode }) {
   const path = usePathname();
-  const admin = path === "/admin" || path.startsWith("/admin/") && path !== "/admin/login";
+  const admin = path === "/admin" || path.startsWith("/admin/") &&
+    path !== "/admin/login" && path !== "/admin/enroll-mfa";
   const workspace = admin || path === "/portal" || path.startsWith("/portal/");
   const root = admin ? "/admin" : "/portal";
   const [account, setAccount] = useState<ConnectAccount | null>(null);
   const [update, setUpdate] = useState<ServiceWorker | null>(null);
   const [notice, setNotice] = useState("");
   const [more, setMore] = useState(false);
+  const live = useRef(false);
+  const onConnectionChange = useCallback((connected: boolean) => { live.current = connected; }, []);
   useConnectInstallCapture();
 
   useEffect(() => {
@@ -82,18 +85,22 @@ export function ConnectRuntime({ children }: { children: ReactNode }) {
     let alive = true;
     let loading = false;
     let initialized = false;
+    let unauthorized = false;
+    let lastSuccessfulCheck = 0;
     const seen = new Map<string, number>();
     async function refresh() {
-      if (document.hidden || loading) return;
+      if (document.hidden || loading || unauthorized) return;
       loading = true;
       try {
         const response = await fetch("/api/connect?count=1&recent=1", { cache: "no-store" });
         if (!alive) return;
+        unauthorized = response.status === 401 || response.status === 403;
         const account = response.ok ? await response.json() as {unread:number;hasProjects:boolean;recent?:{id:string;title:string;body:string;createdAt:number}[]} : null;
         if (!alive) return;
         const count=account?.unread??0;
         setAccount({ area: root, unread: count, hasProjects: Boolean(account?.hasProjects) });
         if (account) {
+          lastSuccessfulCheck = Date.now();
           for (const [id, timestamp] of seen) if (timestamp < Date.now()/1000-125) seen.delete(id);
           for (const item of [...(account.recent ?? [])].reverse()) {
             if (initialized && !seen.has(item.id) && /^[a-f0-9]{32}$/i.test(item.id)) {
@@ -109,7 +116,9 @@ export function ConnectRuntime({ children }: { children: ReactNode }) {
       } catch { /* Browser badges are optional. */ } finally { loading=false; }
     }
     void refresh();
-    const timer = window.setInterval(refresh, 15000);
+    const timer = window.setInterval(() => {
+      if (!live.current || Date.now() - lastSuccessfulCheck >= 60_000) void refresh();
+    }, 15_000);
     document.addEventListener("visibilitychange", refresh);
     window.addEventListener("connect-changed", refresh);
     window.addEventListener("connect-notified", refresh);
@@ -128,7 +137,7 @@ export function ConnectRuntime({ children }: { children: ReactNode }) {
   const links = admin
     ? [{ label: "Home", url: root, icon: Home }, { label: "Clients", url: "/admin/clients", icon: Users }, { label: "Projects", url: "/admin/projects", icon: FolderOpen }]
     : [{ label: "Home", url: root, icon: Home }, { label: hasProjects ? "Projects" : "Meetings", url: portalSection(hasProjects ? "connect-projects" : "connect-meetings"), icon: hasProjects ? FolderOpen : ClipboardList }, { label: "Requests", url: "/portal/requests", icon: ClipboardList }, { label: "Messages", url: "/portal/messages", icon: MessageSquare }];
-  return <MessagingProvider enabled={workspace}><ConnectAccountContext.Provider value={workspace ? account : null}>
+  return <MessagingProvider enabled={workspace} onConnectionChange={onConnectionChange}><ConnectAccountContext.Provider value={workspace ? account : null}>
     {children}
     {workspace && <>
       <nav className="connect-bottom" aria-label="Workspace shortcuts">

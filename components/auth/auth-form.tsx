@@ -3,7 +3,7 @@
 import layout from "@/components/site-layout.module.css";
 import * as React from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -93,7 +93,6 @@ function validate(mode: Mode, v: Values): Errors {
 
 export function AuthForm({ mode }: { mode: Mode }) {
   const reduce = useReducedMotion();
-  const router = useRouter();
   const searchParams = useSearchParams();
   // Where to land after auth — set by requireUser()/requireAdmin() redirects.
   const next = authRedirect(searchParams.get("next"), "/portal");
@@ -161,14 +160,13 @@ export function AuthForm({ mode }: { mode: Mode }) {
     }
 
     if (mode === "login" && (result.data as { twoFactorRedirect?: boolean } | null)?.twoFactorRedirect) {
-      router.replace("/admin/login?verify=1");
+      window.location.replace("/admin/login?verify=1");
       return;
     }
 
     setStatus("success");
     // refresh() so server components pick up the new session cookie.
-    router.push(next);
-    router.refresh();
+    window.location.replace(next);
   }
 
   async function handleGoogle() {
@@ -386,7 +384,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
           <p className="mt-6 text-center text-sm text-muted-foreground">
             {copy.switchText}{" "}
             <Link
-              href={next === BOOK_CALL_CALLBACK
+              prefetch={false} href={next === BOOK_CALL_CALLBACK
                 ? `${copy.switchHref}?next=${encodeURIComponent(next)}`
                 : copy.switchHref}
               className="rounded-sm font-medium text-brand-secondary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background dark:text-blue-400"

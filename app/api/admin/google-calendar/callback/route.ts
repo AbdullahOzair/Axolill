@@ -115,6 +115,7 @@ export const GET = withApiErrors("GET /api/admin/google-calendar/callback", asyn
   const key = env.GOOGLE_CALENDAR_TOKEN_KEY;
   try {
     const grant = {
+      id: newId(),
       accessToken: await sealCalendarToken(tokens.access_token, key, `${actorId}:access`),
       refreshToken: await sealCalendarToken(tokens.refresh_token, key, `${actorId}:refresh`),
       expiresAt,
@@ -123,7 +124,7 @@ export const GET = withApiErrors("GET /api/admin/google-calendar/callback", asyn
       updatedAt: now,
     };
     await db().insert(googleCalendarConnection)
-      .values({ id: newId(), adminUserId: actorId, ...grant })
+      .values({ adminUserId: actorId, ...grant })
       .onConflictDoUpdate({ target: googleCalendarConnection.adminUserId, set: grant });
   } catch {
     securityEvent("calendar_oauth_store_failed", { actorId });

@@ -1,19 +1,18 @@
+"use client";
+
 import { ArrowUpRight } from "lucide-react";
-import { connection } from "next/server";
 
 import { CreativeOrbit } from "@/components/sections/creative-orbit";
 import { buttonVariants } from "@/components/ui/button";
-import { readCreativeOrbit } from "@/lib/creative-orbit-server";
-import { securityEvent } from "@/lib/http-security";
+import type { OrbitData } from "@/lib/creative-orbit";
+import { fetchPublishedCms, useLoader } from "@/lib/use-api";
 import layout from "@/components/site-layout.module.css";
 import styles from "./contact.module.css";
 
-export async function Contact() {
-  await connection();
-  const data = await readCreativeOrbit().catch(() => {
-    securityEvent("creative_orbit_read_failed", {});
-    return null;
-  });
+const loadOrbit = () => fetchPublishedCms<OrbitData>("/api/creative-orbit");
+
+export function Contact() {
+  const { data } = useLoader(loadOrbit);
   return (
     <section
       id="contact"

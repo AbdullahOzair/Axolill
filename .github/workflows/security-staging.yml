@@ -1,0 +1,33 @@
+﻿name: Staging passive security baseline
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  baseline:
+    environment: staging-security
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      AXONILL_STAGING_URL: ${{ vars.AXONILL_STAGING_URL }}
+    steps:
+      - name: Validate the authorized staging target
+        run: |
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlsplit
+          target = urlsplit(os.environ.get("AXONILL_STAGING_URL", ""))
+          if (
+              target.scheme != "https" or not target.hostname
+              or target.hostname in {"axonill.com", "www.axonill.com", "axonill.abdullahozair000.workers.dev"}
+              or target.username or target.password or target.path not in {"", "/"}
+              or target.query or target.fragment
+          ):
+              raise SystemExit("Configure an isolated HTTPS staging origin in staging-security.")
+          PY
+      - name: Run passive OWASP ZAP baseline
+        run: |
+          docker run --rm -t ghcr.io/zaproxy/zaproxy:2.17.0 \
+            zap-baseline.py -t "$AXONILL_STAGING_URL" -m 1 -I

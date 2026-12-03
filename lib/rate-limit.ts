@@ -4,7 +4,7 @@ import { PRIVATE_CACHE, securityEvent } from "@/lib/http-security";
 
 export async function limitEndpoint(
   request: Request,
-  action: "authentication" | "contact" | "intake" | "meeting_request" | "inquiry" | "inquiry_events" | "quote_view" | "quote_response" | "quote_pdf",
+  action: "authentication" | "contact" | "intake" | "meeting_request" | "inquiry" | "inquiry_events" | "quote_view" | "quote_response" | "quote_pdf" | "project_upload",
   actorId?: string
 ) {
   const { env } = getCloudflareContext();
@@ -18,13 +18,13 @@ export async function limitEndpoint(
     const { success } = await limiter.limit({ key });
     if (success) return;
 
-    securityEvent("rate_limit_exceeded", { action });
+    securityEvent("rate_limit_exceeded", { action, actorId });
     return Response.json(
       { error: "Too many requests. Try again in a minute." },
       { status: 429, headers: { "Retry-After": "60", "Cache-Control": PRIVATE_CACHE } }
     );
   } catch {
-    securityEvent("rate_limiter_unavailable", { action });
+    securityEvent("rate_limiter_unavailable", { action, actorId });
     return Response.json(
       { error: "Temporarily unavailable" },
       { status: 503, headers: { "Cache-Control": PRIVATE_CACHE } }

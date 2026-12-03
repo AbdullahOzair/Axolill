@@ -13,7 +13,7 @@ import { securityEvent } from "@/lib/http-security";
 const SKEW_MS = 60_000;
 
 export type TokenResult =
-  | { ok: true; accessToken: string }
+  | { ok: true; accessToken: string; connectionId: string }
   | { ok: false; reason: "not_connected" | "refresh_failed"; message: string };
 
 /**
@@ -45,7 +45,7 @@ export async function getAccessToken(adminUserId: string): Promise<TokenResult> 
 
   try {
     if (conn.expiresAt.getTime() - SKEW_MS > Date.now()) {
-      return { ok: true, accessToken: await openCalendarToken(conn.accessToken, key, accessContext) };
+      return { ok: true, accessToken: await openCalendarToken(conn.accessToken, key, accessContext), connectionId: conn.id };
     }
 
     const refreshToken = await openCalendarToken(conn.refreshToken, key, refreshContext);
@@ -75,7 +75,7 @@ export async function getAccessToken(adminUserId: string): Promise<TokenResult> 
         eq(googleCalendarConnection.accessToken, conn.accessToken)
       ));
 
-    return { ok: true, accessToken: fresh.access_token };
+    return { ok: true, accessToken: fresh.access_token, connectionId: conn.id };
   } catch {
     securityEvent("calendar_token_unavailable", { actorId: adminUserId });
     return {

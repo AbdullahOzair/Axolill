@@ -18,6 +18,7 @@ type SessionResult = AuthResult<{
 }>;
 
 const AUTH_BASE = "/api/auth";
+let pendingSession: Promise<SessionResult> | undefined;
 
 async function parseResponse<T>(response: Response): Promise<AuthResult<T>> {
 	let payload: unknown = null;
@@ -48,16 +49,21 @@ async function postJson<T>(path: string, body?: unknown): Promise<AuthResult<T>>
 		body: body ? JSON.stringify(body) : undefined,
 	});
 
+	if (response.ok) pendingSession = undefined;
 	return parseResponse<T>(response);
 }
 
-async function getSession(): Promise<SessionResult> {
-	const response = await fetch(`${AUTH_BASE}/get-session`, {
+function getSession(): Promise<SessionResult> {
+	if (pendingSession) return pendingSession;
+	const request = fetch(`${AUTH_BASE}/get-session`, {
 		method: "GET",
 		credentials: "include",
+		cache: "no-store",
+	}).then(parseResponse<SessionResult["data"]>).finally(() => {
+		if (pendingSession === request) pendingSession = undefined;
 	});
-
-	return parseResponse<SessionResult["data"]>(response);
+	pendingSession = request;
+	return request;
 }
 
 function useSession() {
@@ -69,7 +75,10 @@ function useSession() {
 		let active = true;
 
 		const load = async () => {
-			const result = await getSession();
+			const result = await getSession().catch(() => ({
+				data: null,
+				error: { message: "Unable to check your session." },
+			}));
 			if (!active) return;
 			setData(result.data);
 			setError(result.error);

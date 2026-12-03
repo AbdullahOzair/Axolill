@@ -1,0 +1,94 @@
+﻿name: Security and production build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --progress=false
+      - run: npm run lint
+      - run: node scripts/check-access-inventory.mjs
+      - run: npx --no-install tsc --noEmit
+      - run: node --import tsx --test tests/*.test.ts tests/*.test.mjs
+      - run: npm run cf:build
+      - name: Verify access controls in an isolated Worker
+        run: |
+          export WRANGLER_SEND_METRICS=false
+          AXONILL_TEST_FIXTURE="$(node tests/cloudflare-security.mjs --prepare)"
+          export AXONILL_TEST_FIXTURE
+          AXONILL_TEST_ADMIN_MFA="$(node -p 'Number(require(process.env.AXONILL_TEST_FIXTURE + "/wrangler.json").vars?.ADMIN_MFA_REQUIRED === "true")')"
+          export AXONILL_TEST_ADMIN_MFA
+          export AXONILL_TEST_ROLE_TRANSITION=1
+          node tests/quotation-workflow.mjs --prepare-admin
+          node node_modules/wrangler/bin/wrangler.js dev --local \
+            --config "$AXONILL_TEST_FIXTURE/wrangler.json" \
+            --persist-to "$AXONILL_TEST_FIXTURE/.wrangler/state" --port 8791 >"$RUNNER_TEMP/worker.log" 2>&1 &
+          worker=$!
+          trap 'kill "$worker" 2>/dev/null || true' EXIT
+          ready=false
+          for attempt in {1..30}; do
+            if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://localhost:8791/api/projects)" = 401 ]; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" != true ]; then
+            tail -40 "$RUNNER_TEMP/worker.log"
+            exit 1
+          fi
+          node tests/cloudflare-security.mjs
+
+  dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - run: npm audit --audit-level=high
+
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan Git history with redacted output
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.30.0 \
+            git /repo --log-opts=--all --redact=100 --no-banner
+
+  code:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Scan security rules with Semgrep
+        run: |
+          docker run --rm -v "$PWD:/src:ro" semgrep/semgrep:1.188.0 \
+            semgrep scan --config p/owasp-top-ten --severity ERROR --metrics off --error /src

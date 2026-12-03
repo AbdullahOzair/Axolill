@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { CircleAlert, Eye, EyeOff, Loader2, Shield } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
 
@@ -18,7 +18,6 @@ import { Label } from "@/components/ui/label";
  */
 export function AdminLoginForm() {
   const reduce = useReducedMotion();
-  const router = useRouter();
   const searchParams = useSearchParams();
   const next = authRedirect(searchParams.get("next"), "/admin");
 
@@ -72,8 +71,7 @@ export function AdminLoginForm() {
       return;
     }
 
-    router.push(next);
-    router.refresh();
+    window.location.replace(next);
   }
 
   return (
@@ -216,7 +214,7 @@ export function AdminLoginForm() {
         <p className="mt-6 text-center text-sm text-muted-foreground">
           Not staff?{" "}
           <Link
-            href="/login"
+            prefetch={false} href="/login"
             className="rounded-sm font-medium text-brand-secondary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background dark:text-blue-400"
           >
             Client sign in

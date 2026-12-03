@@ -17,6 +17,8 @@ declare global {
      */
     BETTER_AUTH_SECRET: string;
     BETTER_AUTH_URL: string;
+    /** Non-secret rollout switch. Set to "true" after administrator enrollment. */
+    ADMIN_MFA_REQUIRED?: string;
     GOOGLE_CLIENT_ID: string;
     GOOGLE_CLIENT_SECRET: string;
     /** HMAC secret for the Cal.com webhook (POST /api/meetings). */

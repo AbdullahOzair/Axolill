@@ -9,13 +9,13 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import type { Testimonial } from "@/lib/data-model";
-import { fetchJson, useLoader } from "@/lib/use-api";
+import { fetchPublishedCms, useLoader } from "@/lib/use-api";
 import { mountTestimonialRail } from "./testimonial-rail";
 import styles from "./testimonials.module.css";
 import layout from "@/components/site-layout.module.css";
 
 async function loadTestimonials(): Promise<Testimonial[]> {
-  const { testimonials } = await fetchJson<{ testimonials: Testimonial[] }>("/api/testimonials");
+  const { testimonials } = await fetchPublishedCms<{ testimonials: Testimonial[] }>("/api/testimonials");
   return testimonials.filter((testimonial) => testimonial.published);
 }
 

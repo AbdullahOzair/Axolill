@@ -6,6 +6,7 @@ import type { PublicQuote } from "@/lib/quotation-public";
 import { sql } from "drizzle-orm";
 import type { PortfolioCaseStudyDetails } from "@/lib/data-model";
 import type { InquiryGroup, InquiryPriority, InquiryStage, InquiryType } from "@/lib/inquiries";
+import type { ConnectPreferences } from "@/lib/connect-model";
 import {
   index,
   integer,
@@ -103,6 +104,7 @@ export const session = sqliteTable(
     updatedAt: integer("updatedAt", { mode: "timestamp" }).notNull(),
     ipAddress: text("ipAddress"),
     userAgent: text("userAgent"),
+    adminMfaVerified: integer("adminMfaVerified", { mode: "boolean" }).notNull().default(false),
     userId: text("userId")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -396,6 +398,19 @@ export const meeting = sqliteTable(
     index("meeting_googleEventId_idx").on(t.googleEventId),
   ]
 );
+
+/** Persistent claim for confirming an existing client meeting request. */
+export const meetingConfirmation = sqliteTable("meeting_confirmation", {
+  meetingId: text("meetingId").primaryKey().notNull().references(() => meeting.id, { onDelete: "cascade" }),
+  organizerId: text("organizerId").notNull(),
+  connectionId: text("connectionId").notNull(),
+  eventId: text("eventId").notNull(),
+  startsAt: integer("startsAt").notNull(),
+  durationMinutes: integer("durationMinutes").notNull(),
+  timeZone: text("timeZone").notNull(),
+  lease: text("lease").notNull(),
+  leaseUntil: integer("leaseUntil").notNull(),
+});
 
 /** Testimonial — standalone, no foreign keys. */
 export const testimonial = sqliteTable("testimonial", {
@@ -779,7 +794,7 @@ export const connectNotification = sqliteTable("connect_notification", {
 
 export const connectPreference = sqliteTable("connect_preference", {
   userId: text("userId").primaryKey().references(() => user.id, { onDelete: "cascade" }),
-  config: text("config", { mode: "json" }).$type<import("@/lib/connect-model").ConnectPreferences>().notNull(),
+  config: text("config", { mode: "json" }).$type<ConnectPreferences>().notNull(),
 });
 
 export const connectDevice = sqliteTable("connect_device", {

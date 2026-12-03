@@ -13,6 +13,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { account, session, twoFactor, user, verification } from "@/lib/db/schema";
 import * as schema from "@/lib/db/schema";
 import { securityEvent } from "@/lib/http-security";
+import { adminMfaRequired, adminMfaSatisfied } from "@/lib/admin-mfa";
 
 /**
  * better-auth must be constructed **per request**: the D1 binding only exists
@@ -43,6 +44,9 @@ export const getAuth = cache(() => {
       expiresIn: 60 * 60 * 24 * 7,
       updateAge: 60 * 60 * 24,
       cookieCache: { enabled: false },
+      additionalFields: {
+        adminMfaVerified: { type: "boolean", required: false, input: false, defaultValue: false },
+      },
     },
     plugins: [twoFactorPlugin({ issuer: "Axonill" })],
     onAPIError: { errorURL: new URL("/login", env.BETTER_AUTH_URL).href },
@@ -94,6 +98,15 @@ export const getAuth = cache(() => {
       },
     },
     databaseHooks: {
+      session: {
+        create: {
+          async before(record, context) {
+            const verified = context?.path === "/two-factor/verify-totp" ||
+              context?.path === "/two-factor/verify-backup-code";
+            return { data: { ...record, adminMfaVerified: verified } };
+          },
+        },
+      },
       user: {
         update: {
           async after(updated, context) {
@@ -132,7 +145,7 @@ export type Session = Awaited<
  * bails out of static prerendering before we ever touch getCloudflareContext()
  * (which throws if called in a static route).
  */
-export const getServerSession = cache(async () => {
+export const getEnrollmentSession = cache(async () => {
   const requestHeaders = await headers();
   try {
     return await getAuth().api.getSession({ headers: requestHeaders });
@@ -141,6 +154,16 @@ export const getServerSession = cache(async () => {
     return null;
   }
 });
+
+export const getServerSession = cache(async () => {
+  const active = await getEnrollmentSession();
+  if (active?.user.role === "admin" && isAdminMfaRequired() && !adminMfaSatisfied(active)) return null;
+  return active;
+});
+
+export function isAdminMfaRequired() {
+  return adminMfaRequired(getCloudflareContext().env);
+}
 
 /** Require any signed-in user, else bounce to /login. */
 export async function requireUser(returnTo = "/portal") {
@@ -157,13 +180,17 @@ export async function requireUser(returnTo = "/portal") {
  *  - signed in, client -> /portal
  */
 export async function requireAdmin(returnTo = "/admin") {
-  const session = await getServerSession();
+  const session = await getEnrollmentSession();
 
   if (!session) {
     redirect(`/admin/login?next=${encodeURIComponent(returnTo)}`);
   }
   if (session.user.role !== "admin") {
     redirect("/portal");
+  }
+  if (isAdminMfaRequired() && !adminMfaSatisfied(session)) {
+    if (!session.user.twoFactorEnabled) redirect("/admin/enroll-mfa");
+    redirect(`/admin/login?next=${encodeURIComponent(returnTo)}`);
   }
   return session;
 }

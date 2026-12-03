@@ -15,6 +15,7 @@ import {
 import { milestone, projectFile } from "@/lib/db/schema";
 import { MAX_UPLOAD_BYTES, safeFileName, uploadFileToR2 } from "@/lib/r2-upload";
 import { securityEvent, withApiErrors } from "@/lib/http-security";
+import { limitEndpoint } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -54,12 +55,19 @@ export const POST = withApiErrors("POST /api/projects/[id]/files", async functio
   const found = await loadProject(id, auth.user);
   if (found instanceof Response) return found;
 
+  const limited = await limitEndpoint(request, "project_upload", auth.user.id);
+  if (limited) return limited;
+
   const form = await parseMultipart(request, MAX_UPLOAD_BYTES + 64 * 1024);
   if (form instanceof Response) return form;
 
   const file = form.get("file");
   if (!(file instanceof File)) {
     return badRequest("Missing `file` field");
+  }
+  if (form.getAll("file").length !== 1 || form.getAll("milestoneId").length > 1 ||
+      [...form].some(([name, value]) => name !== "file" && value instanceof File)) {
+    return badRequest("Choose one file per upload.");
   }
 
   const rawMilestoneId = form.get("milestoneId");

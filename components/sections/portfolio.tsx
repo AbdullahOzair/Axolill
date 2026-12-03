@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import type { PortfolioItem } from "@/lib/data-model";
 import { portfolioLiveUrl, portfolioProjectPath } from "@/lib/portfolio-links";
-import { fetchJson, useLoader } from "@/lib/use-api";
+import { fetchPublishedCms, useLoader } from "@/lib/use-api";
 import { CatalogControls } from "./catalog-controls";
 import { ProjectScrollPreview } from "./portfolio-preview";
 import layout from "@/components/site-layout.module.css";
@@ -28,7 +28,7 @@ const KNOWN_CATEGORIES = [
 const PROJECTS_PER_PAGE = 3;
 
 async function loadPortfolio(): Promise<PortfolioItem[]> {
-  const { portfolio } = await fetchJson<{ portfolio: PortfolioItem[] }>("/api/portfolio");
+  const { portfolio } = await fetchPublishedCms<{ portfolio: PortfolioItem[] }>("/api/portfolio");
   return portfolio.filter((project) => project.published);
 }
 

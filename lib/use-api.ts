@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { publishedCmsQuery, type PublishedCmsPath } from "./published-cms";
 
 /** Throwing fetch — surfaces the API's `error` field as the message. */
 export async function fetchJson<T>(
@@ -15,6 +16,18 @@ export async function fetchJson<T>(
     throw new Error(body?.error ?? `Request failed (${res.status})`);
   }
   return (await res.json()) as T;
+}
+
+const publishedReads = new Map<PublishedCmsPath, Promise<unknown>>();
+
+export function fetchPublishedCms<T>(path: PublishedCmsPath): Promise<T> {
+  const pending = publishedReads.get(path);
+  if (pending) return pending as Promise<T>;
+
+  const request = fetchJson<T>(path + publishedCmsQuery, { credentials: "omit" })
+    .finally(() => publishedReads.delete(path));
+  publishedReads.set(path, request);
+  return request;
 }
 
 type State<T> = {

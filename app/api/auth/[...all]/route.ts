@@ -1,6 +1,7 @@
-import { getAuth } from "@/lib/auth";
-import { badRequest, notFound, requireAdmin } from "@/lib/api";
-import { boundedBody, JSON_BODY_LIMIT, PRIVATE_CACHE, securityEvent, withApiErrors } from "@/lib/http-security";
+import { getAuth, getEnrollmentSession, isAdminMfaRequired } from "@/lib/auth";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { badRequest, forbidden, notFound, requireAdmin, unauthorized } from "@/lib/api";
+import { boundedBody, JSON_BODY_LIMIT, PRIVATE_CACHE, sameOrigin, securityEvent, withApiErrors } from "@/lib/http-security";
 import { limitEndpoint } from "@/lib/rate-limit";
 
 const THROTTLED_ACTIONS = new Map([
@@ -50,7 +51,21 @@ export const POST = withApiErrors("POST /api/auth/[...all]", async function POST
   const path = authPath(request);
   if (!path) return notFound();
   const action = THROTTLED_ACTIONS.get(path);
-  const admin = MANAGE_MFA.has(path) ? await requireAdmin(request) : null;
+  const mandatory = isAdminMfaRequired();
+  let admin: Awaited<ReturnType<typeof requireAdmin>> | null = null;
+  if (MANAGE_MFA.has(path)) {
+    if (mandatory) {
+      const enrollment = await getEnrollmentSession();
+      if (!enrollment) return unauthorized();
+      if (enrollment.user.role !== "admin") return forbidden("Admins only");
+      if (!sameOrigin(request, getCloudflareContext().env.BETTER_AUTH_URL)) return forbidden("Invalid request origin");
+      if (path.endsWith("/disable") || enrollment.user.twoFactorEnabled)
+        return forbidden("Administrator MFA is required. Use the administrator recovery procedure.");
+      admin = { user: { ...enrollment.user, role: "admin" } };
+    } else {
+      admin = await requireAdmin(request);
+    }
+  }
   if (admin instanceof Response) return admin;
   if (path.startsWith("/api/auth/two-factor/") && !admin && !action) return notFound();
   if (action) {
@@ -66,9 +81,15 @@ export const POST = withApiErrors("POST /api/auth/[...all]", async function POST
   }
   if (bytes instanceof Response) return bytes;
 
+  const authHeaders = new Headers(request.headers);
+  if (mandatory && path.startsWith("/api/auth/sign-in/")) {
+    const cookies = authHeaders.get("cookie")?.split(";").filter(cookie =>
+      !/^\s*(?:__Secure-|__Host-)?better-auth\.trust_device\s*=/.test(cookie));
+    if (cookies) authHeaders.set("cookie", cookies.join(";"));
+  }
   const response = await getAuth().handler(new Request(request.url, {
     method: request.method,
-    headers: request.headers,
+    headers: authHeaders,
     body: bytes.byteLength ? bytes : undefined,
   }));
   if (action && !response.ok && response.status < 500) {

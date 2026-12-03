@@ -68,7 +68,9 @@ export function securityEvent(
   event: string,
   details: { action?: string; actorId?: string; status?: number } = {}
 ) {
-  console.info(JSON.stringify({ component: "security", event, ...details }));
+  const severity = (details.status ?? 0) >= 500 || event.endsWith("_failed") ? "error" :
+    (details.status ?? 0) >= 400 || /_(rejected|exceeded|unavailable)$/.test(event) ? "warn" : "info";
+  console[severity](JSON.stringify({ component: "security", timestamp: new Date().toISOString(), severity, event, ...details }));
 }
 
 export function withApiErrors<Args extends unknown[]>(

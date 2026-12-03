@@ -9,7 +9,7 @@ import { ScrollReveal } from "@/components/reveal";
 import { TechnologyIcon } from "@/components/technology-icon";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import type { Technology } from "@/lib/data-model";
-import { fetchJson, useLoader } from "@/lib/use-api";
+import { fetchPublishedCms, useLoader } from "@/lib/use-api";
 import { orbitPosition, orbitRadius, startGalaxyMotion } from "./technology-galaxy-motion";
 import layout from "@/components/site-layout.module.css";
 import styles from "./technologies.module.css";
@@ -48,7 +48,7 @@ function usesLightLogoSurface({ name, iconUrl }: Technology) {
 }
 
 async function loadTechnologies(): Promise<Technology[]> {
-  const { technologies } = await fetchJson<{ technologies: Technology[] }>("/api/technologies");
+  const { technologies } = await fetchPublishedCms<{ technologies: Technology[] }>("/api/technologies");
   return technologies.filter((technology) => technology.published).sort((a, b) => a.order - b.order);
 }
 

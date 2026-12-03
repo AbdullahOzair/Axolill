@@ -4,13 +4,14 @@ import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  images: { unoptimized: true },
   async headers() {
     return [
       { source: "/connect-sw.js", headers: [{ key: "Cache-Control", value: "no-cache" },
         { key: "Service-Worker-Allowed", value: "/" }] },
       { source: "/connect/:path*", headers: [{ key: "Cache-Control", value: "private, no-store" },
         { key: "X-Robots-Tag", value: "noindex, nofollow" }] },
-      ...["/portal/:path*", "/workspace"].map((source) => ({ source, headers: [
+      ...["/portal/:path*", "/admin/:path*", "/workspace"].map((source) => ({ source, headers: [
         { key: "Cache-Control", value: "private, no-store, max-age=0, must-revalidate" },
         { key: "X-Robots-Tag", value: "noindex, nofollow" },
       ] })),
@@ -21,6 +22,7 @@ const nextConfig: NextConfig = {
           { key: "X-Frame-Options", value: "DENY" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+          { key: "Content-Security-Policy", value: "object-src 'none'; base-uri 'self'; frame-ancestors 'none'" },
           {
             key: "Content-Security-Policy-Report-Only",
             value: [

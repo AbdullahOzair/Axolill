@@ -81,12 +81,14 @@ export function UserMenu() {
     return (
       <div className="flex items-center gap-1">
         <Link
+          prefetch={false}
           href="/login"
           className="rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         >
           Log in
         </Link>
         <Link
+          prefetch={false}
           href="/signup"
           className="group relative inline-flex h-9 items-center justify-center overflow-hidden rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow-sm transition-all duration-300 hover:shadow-md hover:shadow-button-accent/25 focus-visible:ring-2 focus-visible:ring-button-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         >
@@ -137,7 +139,7 @@ export function UserMenu() {
 
           <DropdownMenuSeparator />
 
-          <DropdownMenuItem render={<Link href={dash.href} />}>
+          <DropdownMenuItem render={<Link href={dash.href} prefetch={false} />}>
             <DashIcon className="size-4" />
             {dash.label}
           </DropdownMenuItem>
@@ -173,6 +175,7 @@ export function MobileAuth({ onNavigate }: { onNavigate?: () => void }) {
     return (
       <div className="flex flex-col gap-2">
         <Link
+          prefetch={false}
           href="/login"
           onClick={onNavigate}
           className="inline-flex h-10 w-full items-center justify-center rounded-lg border border-border bg-background text-sm font-medium text-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
@@ -180,6 +183,7 @@ export function MobileAuth({ onNavigate }: { onNavigate?: () => void }) {
           Log in
         </Link>
         <Link
+          prefetch={false}
           href="/signup"
           onClick={onNavigate}
           className="group relative inline-flex h-10 w-full items-center justify-center overflow-hidden rounded-lg bg-primary text-sm font-medium text-primary-foreground shadow-sm transition-all duration-300 focus-visible:ring-2 focus-visible:ring-button-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
@@ -213,6 +217,7 @@ export function MobileAuth({ onNavigate }: { onNavigate?: () => void }) {
       </div>
 
       <Link
+        prefetch={false}
         href={dash.href}
         onClick={onNavigate}
         className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-border bg-background text-sm font-medium text-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"

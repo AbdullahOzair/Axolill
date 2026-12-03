@@ -10,12 +10,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import type { TeamMember } from "@/lib/data-model";
 import { teamProfileUrl } from "@/lib/team-links";
-import { fetchJson, useLoader } from "@/lib/use-api";
+import { fetchPublishedCms, useLoader } from "@/lib/use-api";
 import layout from "@/components/site-layout.module.css";
 import styles from "./team.module.css";
 
 async function loadTeam(): Promise<TeamMember[]> {
-  const { team } = await fetchJson<{ team: TeamMember[] }>("/api/team");
+  const { team } = await fetchPublishedCms<{ team: TeamMember[] }>("/api/team");
   return team.filter((member) => member.published);
 }
 

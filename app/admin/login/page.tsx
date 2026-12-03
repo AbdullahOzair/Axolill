@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 
-import { getServerSession } from "@/lib/auth";
+import { getEnrollmentSession, getServerSession, isAdminMfaRequired } from "@/lib/auth";
 import { AdminLoginForm } from "@/components/auth/admin-login-form";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +18,10 @@ export default async function AdminLoginPage() {
   const session = await getServerSession();
   if (session?.user?.role === "admin") {
     redirect("/admin");
+  }
+  if (isAdminMfaRequired()) {
+    const pending = await getEnrollmentSession();
+    if (pending?.user.role === "admin" && !pending.user.twoFactorEnabled) redirect("/admin/enroll-mfa");
   }
 
   // AdminLoginForm reads the `next` search param.

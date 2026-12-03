@@ -39,7 +39,7 @@ export function PortalHeader() {
         <ConnectHeaderActions area="/portal" />
         {isPending ? <Skeleton className="size-10 rounded-lg" /> : data?.user ?
           <ConnectAccountMenu area="/portal" {...data.user} /> :
-          <Link href="/login?next=%2Fportal" className="rounded-lg px-2 py-2 text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">Log in</Link>}
+          <Link href="/login?next=%2Fportal" prefetch={false} className="rounded-lg px-2 py-2 text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">Log in</Link>}
       </div>
     </div>
   </header>;

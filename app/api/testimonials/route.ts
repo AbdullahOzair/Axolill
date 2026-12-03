@@ -12,6 +12,7 @@ import {
 } from "@/lib/api";
 import { getServerSession } from "@/lib/auth";
 import { testimonial } from "@/lib/db/schema";
+import { isPublishedCmsUrl, publishedCmsJson } from "@/lib/published-cms";
 
 export const dynamic = "force-dynamic";
 
@@ -27,8 +28,9 @@ const createTestimonial = z.object({
  * GET — public. Anonymous callers get only published testimonials (what the
  * marketing carousel renders); admins get everything, including drafts.
  */
-export const GET = withApiErrors("GET /api/testimonials", async function GET() {
-  const session = await getServerSession();
+export const GET = withApiErrors("GET /api/testimonials", async function GET(request: Request) {
+  const published = isPublishedCmsUrl(new URL(request.url));
+  const session = published ? null : await getServerSession();
   const isAdmin = session?.user?.role === "admin";
 
   const base = db().select().from(testimonial);
@@ -39,7 +41,8 @@ export const GET = withApiErrors("GET /api/testimonials", async function GET() {
         .where(eq(testimonial.published, true))
         .orderBy(desc(testimonial.createdAt));
 
-  return json({ testimonials: rows });
+  const data = { testimonials: rows };
+  return published ? publishedCmsJson(data) : json(data);
 });
 
 /** POST — admin only. Unpublished by default. */

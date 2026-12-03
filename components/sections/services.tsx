@@ -9,12 +9,12 @@ import { ScrollReveal } from "@/components/reveal";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import type { Service } from "@/lib/data-model";
-import { fetchJson, useLoader } from "@/lib/use-api";
+import { fetchPublishedCms, useLoader } from "@/lib/use-api";
 import layout from "@/components/site-layout.module.css";
 import styles from "./services.module.css";
 
 async function loadServices(): Promise<Service[]> {
-  const { services } = await fetchJson<{ services: Service[] }>("/api/services");
+  const { services } = await fetchPublishedCms<{ services: Service[] }>("/api/services");
   return services.filter((service) => service.published);
 }
 

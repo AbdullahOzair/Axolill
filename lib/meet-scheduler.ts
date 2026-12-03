@@ -52,7 +52,7 @@ function explainGoogleFailure(error: unknown): string {
 
 export type MeetResult =
   | { ok: true; eventId: string; meetingUrl: string; accessToken: string }
-  | { ok: false; status: 409 | 502; error: string; reason?: string };
+  | { ok: false; status: 409 | 502; error: string; reason?: string; rejectedBeforeCreation?: boolean };
 
 /**
  * Create a Google Meet event on the admin's calendar.
@@ -69,8 +69,9 @@ export async function createMeet(opts: {
   durationMinutes: number;
   timeZone: string;
   attendeeEmail: string;
+  confirmation?: { eventId: string; accessToken: string };
 }): Promise<MeetResult> {
-  const token = await getAccessToken(opts.adminUserId);
+  const token = opts.confirmation ? { ok: true as const, accessToken: opts.confirmation.accessToken } : await getAccessToken(opts.adminUserId);
   if (!token.ok) {
     // The request is fine — the *connection* is the problem.
     return { ok: false, status: 409, error: token.message, reason: token.reason };
@@ -88,6 +89,7 @@ export async function createMeet(opts: {
       end,
       timeZone: opts.timeZone,
       attendeeEmails: [opts.attendeeEmail],
+      eventId: opts.confirmation?.eventId,
     });
   } catch (error) {
     securityEvent("calendar_event_create_failed", { actorId: opts.adminUserId });
@@ -95,11 +97,16 @@ export async function createMeet(opts: {
       ok: false,
       status: 502,
       error: explainGoogleFailure(error),
+      rejectedBeforeCreation: error instanceof GoogleApiError && [400, 401, 403, 404, 422].includes(error.status),
     };
   }
 
-  const meetingUrl = safeMeetingLink(meetLinkOf(event));
+  const expectedEvent = !opts.confirmation || opts.confirmation.eventId === event.id;
+  const meetingUrl = expectedEvent && event.status !== "cancelled" ? safeMeetingLink(meetLinkOf(event)) : null;
   if (!meetingUrl) {
+    if (opts.confirmation) {
+      return { ok: false, status: 502, error: "Google has not returned a usable Meet link. Retry this confirmation to check the same calendar event." };
+    }
     // An event with no Meet link isn't what was asked for — don't keep it.
     await deleteEvent(token.accessToken, event.id);
     return {

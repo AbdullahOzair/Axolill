@@ -3,10 +3,11 @@ import { createECDH } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { connectDispatch } from "../lib/connect-worker";
+import { connectDispatch, createConnectReminders } from "../lib/connect-worker";
 import { sendPush } from "../lib/connect-push";
+import { enqueueChatNotifications } from "../lib/messaging-notices";
 
-test("outbox sends encrypted provider requests independently of read state and session expiry", async () => {
+function createDatabase() {
   const sqlite=new DatabaseSync(":memory:");
   for(const name of readdirSync("drizzle").filter(item=>item.endsWith(".sql")).sort())sqlite.exec(readFileSync(`drizzle/${name}`,"utf8"));
   const statement=(sql, params=[])=>({
@@ -16,13 +17,23 @@ test("outbox sends encrypted provider requests independently of read state and s
     run:async()=>({meta:sqlite.prepare(sql).run(...params)}),
     batchResult:()=>({results:sqlite.prepare(sql).all(...params)}),
   });
-  const db={prepare:statement,batch:async (items)=>{
+  const calls = { reads: 0, batches: 0 };
+  const db={prepare:(sql) => {
+    const query = statement(sql);
+    return { ...query, all: async () => { calls.reads++; return query.all(); } };
+  },batch:async (items)=>{
+    calls.batches++;
     sqlite.exec("begin");
     try {
       const results=items.map(item=>item.batchResult());
       sqlite.exec("commit");return results;
     } catch (error) { sqlite.exec("rollback");throw error; }
   }};
+  return { sqlite, db, calls };
+}
+
+test("outbox sends encrypted provider requests independently of read state and session expiry", async () => {
+  const { sqlite, db } = createDatabase();
   sqlite.exec(`insert into user(id,name,email,role) values('client','Client','client@example.invalid','client'),('admin','Admin','admin@example.invalid','admin');
     insert into session(id,token,userId,expiresAt,updatedAt) values ('old','old','client',1,1),('active','active','client',unixepoch()+100,1),('staff','staff','admin',unixepoch()+100,1);
     insert into connect_preference(userId,config) values('client','{"enabled":true}'),('admin','{"enabled":true}');
@@ -60,5 +71,52 @@ test("outbox sends encrypted provider requests independently of read state and s
   assert.equal(sqlite.prepare("select count(*) as total from connect_delivery where status='sent'").get()?.total,2);
   assert.ok(sqlite.prepare("select nextAt-unixepoch() as delay from connect_delivery where deviceId='limited'").get().delay >= 599);
   assert.equal(sqlite.prepare("select lastCode from connect_delivery where deviceId='invalid-key'").get().lastCode,null);
+  sqlite.close();
+});
+
+test("scheduled chat notifications batch 25 messages and preserve recipient isolation", async () => {
+  const { sqlite, db, calls } = createDatabase();
+  sqlite.exec(`insert into user(id,name,email,role) values
+    ('client','Client','client@example.invalid','client'),
+    ('other','Other client','other@example.invalid','client'),
+    ('admin','Admin','admin@example.invalid','admin'),
+    ('muted','Muted admin','muted@example.invalid','admin');
+    insert into message_conversation(id,clientId) values('thread','client');
+    insert into chat_participant(conversationId,userId,muted) values('thread','muted',1);`);
+  const addMessage = sqlite.prepare(`insert into chat_message(id,conversationId,senderId,senderRole,content,deletedAt)
+    values(?,'thread',?,?,'Private body',?)`);
+  for (let i = 0; i < 27; i++) {
+    const role = i % 2 ? "admin" : "client";
+    addMessage.run(String(i), role, role, i === 2 ? 1 : null);
+  }
+  await enqueueChatNotifications({ DB: db });
+  assert.deepEqual(calls, { reads: 1, batches: 1 });
+  assert.equal(sqlite.prepare("select count(*) as total from chat_message where notifiedAt is null").get().total, 2);
+  await enqueueChatNotifications({ DB: db });
+  await enqueueChatNotifications({ DB: db });
+  assert.deepEqual(calls, { reads: 3, batches: 2 });
+  const rows = sqlite.prepare("select userId,key,body from connect_notification order by key").all();
+  assert.equal(rows.length, 26);
+  for (const row of rows) {
+    const i = Number(row.key.slice(5));
+    assert.notEqual(i, 2);
+    assert.equal(row.userId, i % 2 ? "client" : "admin");
+    assert.ok(!row.body.includes("Private body"));
+  }
+  sqlite.close();
+});
+
+test("scheduled reminders bound the batch and advance past existing notifications", async () => {
+  const { sqlite, db } = createDatabase();
+  sqlite.exec("insert into user(id,name,email,role) values('client','Client','client@example.invalid','client')");
+  const insert = sqlite.prepare(`insert into meeting(id,clientId,title,attendeeName,attendeeEmail,status,scheduledAt)
+    values(?,'client','Meeting','Client','client@example.invalid','scheduled',unixepoch()+?)`);
+  for (let i = 0; i < 52; i++) insert.run(String(i), 120 + i);
+  await createConnectReminders(db);
+  const reminders = sqlite.prepare("select count(*) as total from connect_notification where event='meeting_reminder'");
+  assert.equal(reminders.get().total, 50);
+  await createConnectReminders(db);
+  await createConnectReminders(db);
+  assert.equal(reminders.get().total, 52);
   sqlite.close();
 });

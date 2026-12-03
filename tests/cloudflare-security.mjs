@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
@@ -141,37 +141,22 @@ const homepage = await expectStatus("/", 200);
 assert.equal(homepage.headers.get("x-content-type-options"), "nosniff");
 assert.equal(homepage.headers.get("x-frame-options"), "DENY");
 assert.ok(homepage.headers.has("content-security-policy-report-only"));
+assert.match(homepage.headers.get("content-security-policy"), /frame-ancestors 'none'/);
 const html = await homepage.text();
 assert.ok(html.includes("Axonill") && html.includes("services") && html.includes("contact"));
 await expectStatus("/admin", 307);
 await expectStatus("/portal", 307);
-const protectedRoutes = {
-  GET: [
-    "/api/admin/google-calendar", "/api/admin/google-calendar/connect", "/api/admin/google-calendar/callback",
-    "/api/admin/leads/test", "/api/clients", "/api/contact", "/api/invoices", "/api/invoices/test",
-    "/api/meetings", "/api/projects", "/api/projects/test", "/api/projects/test/files",
-    "/api/projects/test/files/test", "/api/projects/test/milestones", "/api/media/leads/synthetic-unavailable-file",
-  ],
-  POST: [
-    "/api/invoices", "/api/media", "/api/meetings/google", "/api/meetings/request", "/api/portal/intake",
-    "/api/projects", "/api/projects/test/files", "/api/projects/test/milestones",
-    "/api/portfolio", "/api/services", "/api/team", "/api/technologies", "/api/testimonials",
-  ],
-  PATCH: [
-    "/api/admin/leads/test", "/api/invoices/test", "/api/meetings/test", "/api/projects/test",
-    "/api/projects/test/milestones/test", "/api/portfolio/test", "/api/services/test",
-    "/api/team/test", "/api/technologies/test", "/api/testimonials/test",
-  ],
-  DELETE: [
-    "/api/admin/google-calendar", "/api/invoices/test", "/api/projects/test", "/api/projects/test/files/test",
-    "/api/projects/test/milestones/test", "/api/portfolio/test", "/api/services/test",
-    "/api/team/test", "/api/technologies/test", "/api/testimonials/test",
-  ],
-};
-for (const [method, routes] of Object.entries(protectedRoutes)) {
-  for (const route of routes) await expectStatus(route, 401, { method });
-}
-console.log("Public homepage, security headers, and signed-out access verified.");
+const accessInventory = readFileSync(path.join(root, "docs", "security", "PROTECTED_ROUTES.md"), "utf8");
+const protectedMethods = [...accessInventory.matchAll(/^\|\s*([A-Z, ]+)\|\s*`(\/api\/[^'`]+)`\s*\|\s*(?:Admin|Client|Session)\b/gm)]
+  .filter(([, methods]) => /\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/.test(methods))
+  .flatMap(([, methods, route]) => methods.split(",").map(method => ({
+    method: method.trim(),
+    route: route.replace(/\/\[\[\.\.\.[^\]]+\]\]/g, "").replace(/\[[^\]]+\]/g, "security-fixture"),
+  })));
+assert.ok(protectedMethods.length > 30, "The access inventory should supply the protected API cases");
+for (const { route, method } of protectedMethods) await expectStatus(route, 401, { method });
+await expectStatus("/api/media/leads/synthetic-unavailable-file", 401);
+console.log(`Public homepage and security headers verified. Signed-out requests rejected across ${protectedMethods.length} protected API methods plus the mixed media route.`);
 
 const client = new Map();
 const clientEmail = `client-${run}@example.com`;
@@ -180,15 +165,18 @@ const signup = await expectStatus("/api/auth/sign-up/email", 200, {
   body: { name: "Security Test Client", email: clientEmail, password: randomBytes(24).toString("hex"), role: "admin" },
 });
 updateCookies(client, signup);
-assert.equal((await signup.json()).user.role, "client");
+const registeredClient = (await signup.json()).user;
+assert.equal(registeredClient.role, "client");
 await expectStatus("/api/clients", 403, { cookies: client });
 await expectStatus("/api/auth/two-factor/enable", 403, { method: "POST", cookies: client, body: {} });
 await expectStatus("/portal", 200, { cookies: client });
 await expectStatus("/portal/book", 200, { cookies: client });
 
 const admin = new Map();
-const adminEmail = `admin-${run}@example.com`;
-let password = provision(adminEmail);
+const preparedPath = path.join(fixture, "quotation-test-admin.json");
+const preparedAdmin = existsSync(preparedPath) ? JSON.parse(readFileSync(preparedPath, "utf8")) : null;
+const adminEmail = preparedAdmin?.email ?? `admin-${run}@example.com`;
+let password = preparedAdmin?.password ?? provision(adminEmail);
 const signIn = () => expectStatus("/api/auth/sign-in/email", 200, {
   method: "POST", cookies: admin, body: { email: adminEmail, password },
 });
@@ -199,9 +187,109 @@ if (origin.protocol === "https:") {
   assert.ok(sessionCookies.some((header) => /;\s*Secure(?:;|$)/i.test(header)));
 }
 updateCookies(admin, login);
+if (process.env.AXONILL_TEST_ADMIN_MFA === "1") {
+  await expectStatus("/api/clients", 401, { cookies: admin });
+  await expectStatus("/api/messages/ticket", 401, { method: "POST", cookies: admin });
+  const landing = await expectStatus("/admin", 307, { cookies: admin });
+  assert.equal(landing.headers.get("location"), "/admin/enroll-mfa");
+  await expectStatus("/admin/enroll-mfa", 200, { cookies: admin });
+  const passwordOnly = new Map(admin);
+  const setupResponse = await expectStatus("/api/auth/two-factor/enable", 200, {
+    method: "POST", cookies: admin, body: { password },
+  });
+  updateCookies(admin, setupResponse);
+  const setup = await setupResponse.json();
+  const key = new URL(setup.totpURI).searchParams.get("secret");
+  updateCookies(admin, await expectStatus("/api/auth/two-factor/verify-totp", 200, {
+    method: "POST", cookies: admin, body: { code: authenticatorCode(key) },
+  }));
+  await expectStatus("/api/clients", 401, { cookies: passwordOnly });
+  await expectStatus("/api/clients", 200, { cookies: admin });
+  await expectStatus("/api/auth/two-factor/disable", 403, { method: "POST", cookies: admin, body: { password } });
+  updateCookies(admin, await expectStatus("/api/auth/sign-out", 200, { method: "POST", cookies: admin }));
+  const challenge = await signIn();
+  updateCookies(admin, challenge);
+  assert.equal((await challenge.json()).twoFactorRedirect, true);
+  await expectStatus("/api/clients", 401, { cookies: admin });
+  updateCookies(admin, await expectStatus("/api/auth/two-factor/verify-backup-code", 200, {
+    method: "POST", cookies: admin, body: { code: setup.backupCodes[0] },
+  }));
+  await expectStatus("/api/clients", 200, { cookies: admin });
+  await expectStatus("/admin", 200, { cookies: admin });
+  console.log("Mandatory administrator MFA verified for enrollment, revoked sessions, API access, backup-code sign-in, and disable protection.");
+  process.exit(0);
+}
 const clients = await expectStatus("/api/clients", 200, { cookies: admin });
 assert.match(clients.headers.get("cache-control"), /private.*no-store/);
-await expectStatus("/admin", 200, { cookies: admin });
+const dashboard = await expectStatus("/admin", 200, { cookies: admin });
+assert.match(dashboard.headers.get("cache-control"), /private.*no-store/);
+
+const privateProject = (await (await expectStatus("/api/projects", 201, {
+  method: "POST", cookies: admin, body: {
+    clientId: registeredClient.id, name: "Security fixture", service: "Test",
+    startDate: "2026-01-01", targetDate: "2026-02-01",
+  },
+})).json()).project;
+const uploadPath = `/api/projects/${privateProject.id}/files`;
+const fileForm = new FormData();
+fileForm.append("file", new Blob(["Security test document"], { type: "text/plain" }), "fixture.txt");
+const privateUpload = await expectStatus(uploadPath, 201, { method: "POST", cookies: client, body: fileForm });
+const downloadPath = `${uploadPath}/${(await privateUpload.json()).file.id}`;
+const privateDownload = await expectStatus(downloadPath, 200, { cookies: client });
+assert.equal(await privateDownload.text(), "Security test document");
+assert.match(privateDownload.headers.get("content-disposition"), /^attachment/);
+assert.match(privateDownload.headers.get("cache-control"), /private.*no-store/);
+await expectStatus(downloadPath, 401);
+const unrelatedClient = new Map();
+const unrelatedSignup = await expectStatus("/api/auth/sign-up/email", 200, {
+  method: "POST",
+  body: { name: "Unrelated Test Client", email: `unrelated-${run}@example.com`, password: randomBytes(24).toString("hex") },
+});
+updateCookies(unrelatedClient, unrelatedSignup);
+await expectStatus(downloadPath, 404, { cookies: unrelatedClient });
+const ownedProjectPath = `/api/projects/${privateProject.id}`;
+for (const route of [ownedProjectPath, uploadPath, `${ownedProjectPath}/milestones`]) {
+  await expectStatus(route, 200, { cookies: client });
+  await expectStatus(route, 404, { cookies: unrelatedClient });
+}
+assert.ok(!(await (await expectStatus("/api/projects", 200, { cookies: unrelatedClient })).json())
+  .projects.some(item => item.id === privateProject.id));
+const dueDate = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+const milestoneResponse = await expectStatus(`${ownedProjectPath}/milestones`, 201, {
+  method: "POST", cookies: admin, body: { title: "Private review", dueDate, status: "awaiting_approval" },
+});
+const milestonePath = `${ownedProjectPath}/milestones/${(await milestoneResponse.json()).milestone.id}`;
+await expectStatus(milestonePath, 404, { method: "PATCH", cookies: unrelatedClient, body: { status: "approved" } });
+await expectStatus(milestonePath, 200, { method: "PATCH", cookies: client, body: { status: "approved" } });
+const invoiceResponse = await expectStatus("/api/invoices", 201, {
+  method: "POST", cookies: admin, body: { projectId: privateProject.id, number: `SEC-${run}`, amount: 50, dueDate },
+});
+const invoiceId = (await invoiceResponse.json()).invoice.id;
+await expectStatus(`/api/invoices/${invoiceId}`, 200, { cookies: client });
+await expectStatus(`/api/invoices/${invoiceId}`, 404, { cookies: unrelatedClient });
+assert.deepEqual((await (await expectStatus(`/api/invoices?projectId=${privateProject.id}`, 200,
+  { cookies: unrelatedClient })).json()).invoices, []);
+const requested = await expectStatus("/api/meetings/request", 201, {
+  method: "POST", cookies: client, body: {
+    title: "Private meeting", projectId: privateProject.id, preferredAt: new Date(Date.now() + 86400000).toISOString(),
+  },
+});
+const meetingId = (await requested.json()).meeting.id;
+await expectStatus(`/api/meetings/${meetingId}`, 404, {
+  method: "PATCH", cookies: unrelatedClient, body: { action: "acknowledge" },
+});
+assert.ok(!(await (await expectStatus("/api/meetings", 200, { cookies: unrelatedClient })).json())
+  .meetings.some(item => item.id === meetingId));
+console.log("Cross-client checks passed for project, milestone, invoice, and meeting boundaries.");
+const extraFileForm = new FormData();
+extraFileForm.append("file", new Blob(["First document"]), "first.txt");
+extraFileForm.append("file", new Blob(["Second document"]), "second.txt");
+await expectStatus(uploadPath, 400, { method: "POST", cookies: client, body: extraFileForm });
+for (let attempt = 0; attempt < 3; attempt++) {
+  await expectStatus(uploadPath, 400, { method: "POST", cookies: client, body: new FormData() });
+}
+await expectStatus(uploadPath, 429, { method: "POST", cookies: client, body: new FormData() });
+console.log("Private project download controls and project upload request limits verified.");
 
 const service = { icon: "Sparkles", title: "Security test draft" };
 await expectStatus("/api/services", 403, { method: "POST", cookies: client, body: service });
@@ -228,6 +316,15 @@ for (const iconUrl of ["http://example.com/icon.svg", "data:image/svg+xml,icon",
   assert.equal((await rejected.json()).details[0].path[0], "iconUrl");
 }
 const createdTechnology = (await (await createTechnology({ ...technology, iconUrl: ` ${firstIcon} ` })).json()).technology;
+const privateTechnologies = await expectStatus(technologyPath, 200, { cookies: admin });
+assert.match(privateTechnologies.headers.get("cache-control"), /private.*no-store/);
+assert.ok((await privateTechnologies.json()).technologies.some(({ id }) => id === createdTechnology.id));
+const sharedTechnologies = await expectStatus(`${technologyPath}?scope=published`, 200, { cookies: admin });
+assert.equal(sharedTechnologies.headers.get("cache-control"), "public, max-age=15, s-maxage=30");
+assert.equal(sharedTechnologies.headers.get("set-cookie"), null);
+assert.ok((await sharedTechnologies.json()).technologies.every(({ published }) => published));
+const decoratedTechnologies = await expectStatus(`${technologyPath}?scope=published&other=1`, 200, { cookies: admin });
+assert.match(decoratedTechnologies.headers.get("cache-control"), /private.*no-store/);
 const itemPath = `${technologyPath}/${createdTechnology.id}`;
 assert.equal(createdTechnology.iconUrl, firstIcon);
 await expectStatus(itemPath, 404);
@@ -409,3 +506,29 @@ await expectStatus("/api/contact", 429, {
   method: "POST", body: { name: "Security Check", email: "test@example.com", message: "Rate limit check" },
 });
 console.log("Contact validation, bounded request parsing, and rate limiting verified.");
+
+if (process.env.AXONILL_TEST_ROLE_TRANSITION === "1") {
+  const before = await (await expectStatus("/api/connect", 200, { cookies: admin })).json();
+  assert.ok(before.notifications.some(notice => notice.event === "contact_received"));
+  assert.match(adminEmail, /^(admin|quotation)-[a-f0-9-]+@example\.com$/);
+  const workerCli = path.join(root, "node_modules", "wrangler", "bin", "wrangler.js");
+  let lastError;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await delay(1000);
+    try {
+      execFileSync(process.execPath, [workerCli, "d1", "execute", "DB", "--local", "--command",
+        `UPDATE user SET role='client' WHERE email='${adminEmail}'`], { cwd: fixture, stdio: "pipe" });
+      lastError = undefined;
+      break;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  assert.ok(!lastError, "Could not change the synthetic account role");
+  await expectStatus("/api/clients", 403, { cookies: admin });
+  const after = await (await expectStatus("/api/connect", 200, { cookies: admin })).json();
+  const count = await (await expectStatus("/api/connect?count=1", 200, { cookies: admin })).json();
+  assert.ok(!after.notifications.some(notice => notice.event === "contact_received"));
+  assert.ok(count.unread < before.unread);
+  console.log("Demoted synthetic administrator lost access to retained staff notifications and their badge counts.");
+}

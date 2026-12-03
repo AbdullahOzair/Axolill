@@ -2,7 +2,7 @@ import "server-only";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { db } from "@/lib/api";
 import type { SessionUser } from "@/lib/api";
-import { desc, eq, and, isNull, sql } from "drizzle-orm";
+import { desc, eq, and, isNull, notInArray, sql } from "drizzle-orm";
 import { categoryKeys, staffOnlyEvents } from "./connect-model";
 import { connectNotification } from "./db/schema";
 
@@ -10,12 +10,19 @@ export const connectD1 = () => getCloudflareContext().env.DB;
 export const notificationId = /^[a-f0-9]{32}$/i;
 const pathId = /^[A-Za-z0-9_-]{1,180}$/;
 
-export async function unreadCount(userId: string) {
+type NoticeActor = Pick<SessionUser, "id" | "role">;
+
+function visibleNotices(actor: NoticeActor) {
+  return and(eq(connectNotification.userId, actor.id),
+    actor.role === "admin" ? undefined : notInArray(connectNotification.event, [...staffOnlyEvents]));
+}
+
+export async function unreadCount(actor: NoticeActor) {
   const value = await db().select({ count: sql<number>`count(*)`.mapWith(Number) }).from(connectNotification)
-    .where(and(eq(connectNotification.userId,userId),isNull(connectNotification.readAt),isNull(connectNotification.archivedAt))).get();
+    .where(and(visibleNotices(actor),isNull(connectNotification.readAt),isNull(connectNotification.archivedAt))).get();
   return value?.count ?? 0;
 }
-export async function listConnect(userId: string, search: URLSearchParams) {
+export async function listConnect(actor: NoticeActor, search: URLSearchParams) {
   const category = categoryKeys.find((item) => item === search.get("category"));
   const cursor = search.get("before");
   const archive = search.get("filter")==="archived";
@@ -24,14 +31,14 @@ export async function listConnect(userId: string, search: URLSearchParams) {
   const rows = await db().select({ id:connectNotification.id, event:connectNotification.event, category:connectNotification.category,
     title:connectNotification.title, body:connectNotification.body, readAt:connectNotification.readAt, archivedAt:connectNotification.archivedAt,
     createdAt:connectNotification.createdAt, entity:connectNotification.entity, entityId:connectNotification.entityId })
-    .from(connectNotification).where(and(eq(connectNotification.userId,userId),
+    .from(connectNotification).where(and(visibleNotices(actor),
       archive ? sql`${connectNotification.archivedAt} is not null` : isNull(connectNotification.archivedAt),
       unread ? isNull(connectNotification.readAt) : undefined, category ? eq(connectNotification.category,category) : undefined,
       validCursor ? sql`(${connectNotification.createdAt}, ${connectNotification.id}) < (${Number(validCursor[1])}, ${validCursor[2]})` : undefined))
     .orderBy(desc(connectNotification.createdAt),desc(connectNotification.id)).limit(31);
   const page = rows.slice(0,30);
   const last = page.at(-1);
-  return { notifications: page, next: rows.length>30 && last ? last.createdAt+":"+last.id : null, unread: await unreadCount(userId) };
+  return { notifications: page, next: rows.length>30 && last ? last.createdAt+":"+last.id : null, unread: await unreadCount(actor) };
 }
 
 export async function notificationDestination(notice: Pick<typeof connectNotification.$inferSelect,"entity"|"entityId"|"event">, actor: SessionUser) {
@@ -77,8 +84,8 @@ export async function notificationDestination(notice: Pick<typeof connectNotific
   return entity==="device" ? (admin ? "/admin/connect-settings" : "/portal/connect-settings") : null;
 }
 
-export async function markConnect(actor: string, action: string, id?: string) {
-  const references = and(eq(connectNotification.userId,actor),id ? eq(connectNotification.id,id) : undefined);
+export async function markConnect(actor: NoticeActor, action: string, id?: string) {
+  const references = and(visibleNotices(actor),id ? eq(connectNotification.id,id) : undefined);
   if (action==="archive" || action==="restore") await db().update(connectNotification)
     .set({archivedAt:action==="archive"?sql`unixepoch()`:null}).where(references);
   else await db().update(connectNotification).set({readAt:sql`coalesce(${connectNotification.readAt},unixepoch())`})
@@ -92,7 +99,7 @@ export async function connectDevices(userId: string,current:string|null) {
   return results;
 }
 
-export async function noticeForUser(id:string, userId:string) {
-  return db().select().from(connectNotification).where(and(eq(connectNotification.id,id),eq(connectNotification.userId,userId))).get();
+export async function noticeForUser(id:string, actor: NoticeActor) {
+  return db().select().from(connectNotification).where(and(eq(connectNotification.id,id),visibleNotices(actor))).get();
 }
 

@@ -1,15 +1,20 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import Link from "next/link";
 import { AdminPage } from "@/components/admin/admin-page";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth-client";
 
 type Enrollment = { setupKey: string; backupCodes: string[] };
 
-export function SecuritySettings({ initialEnabled }: { initialEnabled: boolean }) {
+export function SecuritySettings({ initialEnabled, mandatory = false, enrollmentOnly = false }: {
+  initialEnabled: boolean;
+  mandatory?: boolean;
+  enrollmentOnly?: boolean;
+}) {
   const [enabled, setEnabled] = useState(initialEnabled);
   const [enrollment, setEnrollment] = useState<Enrollment>();
   const [backupCodes, setBackupCodes] = useState<string[]>();
@@ -57,7 +62,7 @@ export function SecuritySettings({ initialEnabled }: { initialEnabled: boolean }
         <p className="text-sm text-muted-foreground">
           {enabled ? "Enabled for your admin account." : "Add an authenticator app to your admin sign-in."}
         </p>
-        <form onSubmit={submit} className="space-y-3">
+        {!(enabled && mandatory) && <form onSubmit={submit} className="space-y-3">
           {enrollment ? (
             <>
               <p className="text-sm">Add a time-based account named Axonill in your authenticator app and enter this setup key.</p>
@@ -77,7 +82,7 @@ export function SecuritySettings({ initialEnabled }: { initialEnabled: boolean }
           <Button type="submit" disabled={pending} variant={enabled ? "outline" : "default"}>
             {enrollment ? "Verify and enable" : enabled ? "Disable two-factor authentication" : "Set up authenticator"}
           </Button>
-        </form>
+        </form>}
         {backupCodes && (
           <div className="space-y-2 border-t pt-4">
             <h3 className="font-medium">Recovery codes</h3>
@@ -85,7 +90,9 @@ export function SecuritySettings({ initialEnabled }: { initialEnabled: boolean }
             <ul className="grid grid-cols-2 gap-2 font-mono text-sm">
               {backupCodes.map((backup) => <li key={backup}>{backup}</li>)}
             </ul>
-            <Button variant="outline" onClick={() => setBackupCodes(undefined)}>Done</Button>
+            {enrollmentOnly
+              ? <Link className={buttonVariants({ variant: "outline" })} href="/admin">Continue to dashboard</Link>
+              : <Button variant="outline" onClick={() => setBackupCodes(undefined)}>Done</Button>}
           </div>
         )}
       </section>

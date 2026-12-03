@@ -13,6 +13,8 @@
   // Keep the existing compatibility behavior during the adapter upgrade.
   "compatibility_date": "2026-07-08",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // Switch on after administrators have enrolled and verified their recovery codes.
+  "vars": { "ADMIN_MFA_REQUIRED": "false" },
 
   "assets": {
     "directory": ".open-next/assets",

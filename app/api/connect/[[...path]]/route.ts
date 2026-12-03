@@ -28,8 +28,8 @@ export const GET = withApiErrors("connect.read",async (request:Request,context:C
   const d1=connectD1();
   if (!area) {
     const url = new URL(request.url);
-    if (!url.searchParams.has("count")) return json(await listConnect(actor.id,url.searchParams));
-    const [unread,project,recent] = await Promise.all([unreadCount(actor.id), actor.role==="client" ?
+    if (!url.searchParams.has("count")) return json(await listConnect(actor,url.searchParams));
+    const [unread,project,recent] = await Promise.all([unreadCount(actor), actor.role==="client" ?
       d1.prepare("select id from project where clientId=? limit 1").bind(actor.id).first() : null,
       url.searchParams.has("recent") ? d1.prepare(`select id,title,body,createdAt from connect_notification where userId=? and readAt is null
         and archivedAt is null and createdAt>=unixepoch()-120 and (event not in (${staffOnlyEventsSql}) or ?='admin')
@@ -64,14 +64,14 @@ export const GET = withApiErrors("connect.read",async (request:Request,context:C
   const match = await d1.prepare(`select p.config from connect_device d join session s on s.id=d.sessionId
     left join connect_preference p on p.userId=d.userId where d.id=? and d.sessionId=? and d.userId=? and s.expiresAt>unixepoch() and d.active=1`)
     .bind(deviceId,current,actor.id).first<{config:string}>();
-  const notice=match && await noticeForUser(id,actor.id);
+  const notice=match && await noticeForUser(id,actor);
   const preferences=readPreferences(match?.config ?? null);
   if (!notice || !preferences.enabled || notice.archivedAt || notice.readAt ||
       (notice.event!=="test" && (!preferences.categories.some((item)=>item===notice.category) || !await notificationDestination(notice,actor))))
     return notFound();
   return json({title:preferences.sensitive ? notice.title : "Axonill Connect",
     body:preferences.sensitive ? notice.body : notice.event==="test" ? "Test notification received." : "You have a new workspace update.",
-    silent:!preferences.sound, unread:await unreadCount(actor.id)});
+    silent:!preferences.sound, unread:await unreadCount(actor)});
 });
 
 export const POST = withApiErrors("connect.write",async (request:Request,context:Context)=>{
@@ -87,8 +87,8 @@ export const POST = withApiErrors("connect.write",async (request:Request,context
   if (!(await rateGuard.limit({key:"connect:"+actor.id+":"+(body.action==="test"?"test":"manage")})).success)
     return json({error:"Too many changes. Try again in a minute."},429);
   if (body.action==="read-all" || body.action==="read" || body.action==="archive" || body.action==="restore") {
-    await markConnect(actor.id,body.action,"id" in body?body.id:undefined);
-    return json({unread:await unreadCount(actor.id)});
+    await markConnect(actor,body.action,"id" in body?body.id:undefined);
+    return json({unread:await unreadCount(actor)});
   }
   if (body.action==="preferences") {
     await d1.prepare("insert into connect_preference(userId,config) values(?,?) on conflict(userId) do update set config=excluded.config")

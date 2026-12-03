@@ -20,41 +20,56 @@ export async function validatedPushConfig(env: CloudflareEnv) {
 }
 
 export async function createConnectReminders(db: D1Database) {
+  const batchSize = 50;
   await db.batch([
     db.prepare(`insert or ignore into connect_notification (userId,event,category,title,body,entity,entityId,key)
       select q.clientId,'quote_expiry','quotations','Quotation expires soon','Review this quotation before it expires.','quotation',q.id,'quote-expiry:'||q.id||':'||q.expiry
       from quotation q left join connect_preference p on p.userId=q.clientId
       where q.clientId is not null and q.status in ('sent','viewed') and q.archived=0 and q.deleted=0
         and q.expiry>date('now','+5 hours') and q.expiry<=date('now','+5 hours','+'||coalesce(json_extract(p.config,'$.quotationDays'),3)||' days')
-        and not exists(select 1 from quotation newer where newer.number=q.number and newer.revision>q.revision and newer.deleted=0)`),
+        and not exists(select 1 from quotation newer where newer.number=q.number and newer.revision>q.revision and newer.deleted=0)
+        and not exists(select 1 from connect_notification n where n.userId=q.clientId and n.key='quote-expiry:'||q.id||':'||q.expiry)
+      order by q.expiry,q.id limit ?`).bind(batchSize),
     db.prepare(`insert or ignore into connect_notification (userId,event,category,title,body,entity,entityId,key)
       select pr.clientId,'invoice_due','invoices','Invoice due soon','Check the invoice and its due date in your workspace.','invoice',i.id,'invoice-due:'||i.id||':'||i.dueDate
       from invoice i join project pr on pr.id=i.projectId left join connect_preference p on p.userId=pr.clientId
-      where i.status='sent' and i.dueDate>unixepoch() and i.dueDate<=unixepoch()+86400*coalesce(json_extract(p.config,'$.invoiceDays'),3)`),
+      where i.status='sent' and i.dueDate>unixepoch() and i.dueDate<=unixepoch()+86400*coalesce(json_extract(p.config,'$.invoiceDays'),3)
+        and not exists(select 1 from connect_notification n where n.userId=pr.clientId and n.key='invoice-due:'||i.id||':'||i.dueDate)
+      order by i.dueDate,i.id limit ?`).bind(batchSize),
     db.prepare(`insert or ignore into connect_notification (userId,event,category,title,body,entity,entityId,key)
       select pr.clientId,'invoice_overdue','invoices','Invoice overdue','An outstanding invoice has passed its due date.','invoice',i.id,'invoice-overdue:'||i.id||':'||i.dueDate
-      from invoice i join project pr on pr.id=i.projectId where i.status in ('sent','overdue') and i.dueDate<=unixepoch() and i.dueDate>unixepoch()-432000`),
+      from invoice i join project pr on pr.id=i.projectId where i.status in ('sent','overdue') and i.dueDate<=unixepoch() and i.dueDate>unixepoch()-432000
+        and not exists(select 1 from connect_notification n where n.userId=pr.clientId and n.key='invoice-overdue:'||i.id||':'||i.dueDate)
+      order by i.dueDate,i.id limit ?`).bind(batchSize),
     db.prepare(`insert or ignore into connect_notification (userId,event,category,title,body,entity,entityId,key)
       select m.clientId,'meeting_reminder','meetings','Meeting coming up','Check the scheduled time and joining details in your workspace.','meeting',m.id,'meeting-reminder:'||m.id||':'||m.scheduledAt
       from meeting m left join connect_preference p on p.userId=m.clientId
       where m.clientId is not null and m.status='scheduled' and m.scheduledAt>unixepoch()
-        and m.scheduledAt<=unixepoch()+60*coalesce(json_extract(p.config,'$.meetingMinutes'),60)`),
+        and m.scheduledAt<=unixepoch()+60*coalesce(json_extract(p.config,'$.meetingMinutes'),60)
+        and not exists(select 1 from connect_notification n where n.userId=m.clientId and n.key='meeting-reminder:'||m.id||':'||m.scheduledAt)
+      order by m.scheduledAt,m.id limit ?`).bind(batchSize),
     db.prepare(`insert or ignore into connect_notification (userId,event,category,title,body,entity,entityId,key)
       select pr.clientId,'review_reminder','milestones','Milestone is waiting for review','An approval still needs your attention.','milestone',m.id,'review-reminder:'||m.id||':'||m.updatedAt
       from milestone m join project pr on pr.id=m.projectId left join connect_preference p on p.userId=pr.clientId
       where m.status='awaiting_approval' and coalesce(json_extract(p.config,'$.milestoneDays'),2)>0
         and m.updatedAt <= unixepoch()-86400*coalesce(json_extract(p.config,'$.milestoneDays'),2)
-        and m.updatedAt > unixepoch()-2592000`),
+        and m.updatedAt > unixepoch()-2592000
+        and not exists(select 1 from connect_notification n where n.userId=pr.clientId and n.key='review-reminder:'||m.id||':'||m.updatedAt)
+      order by m.updatedAt,m.id limit ?`).bind(batchSize),
     db.prepare(`insert or ignore into connect_notification (userId,event,category,title,body,entity,entityId,key)
       select u.id,'inquiry_followup','requests','Inquiry follow-up due','Review this open inquiry in Leads & Conversions.','inquiry',i.id,'followup:'||i.id||':'||i.followUpAt
       from inquiry i join user u on u.role='admin'
-      where i.stage not in ('lost','converted') and i.followUpAt between unixepoch()-432000 and unixepoch()`),
+      where i.stage not in ('lost','converted') and i.followUpAt between unixepoch()-432000 and unixepoch()
+        and not exists(select 1 from connect_notification n where n.userId=u.id and n.key='followup:'||i.id||':'||i.followUpAt)
+      order by i.followUpAt,i.id,u.id limit ?`).bind(batchSize),
     db.prepare(`insert or ignore into connect_notification (userId,event,category,title,body,entity,entityId,key)
       select u.id,'quote_followup','quotations','Quotation follow-up due','Review the quotation and any recipient response.','quotation',q.id,'quote-followup:'||q.id
       from quotation q join user u on u.role='admin'
       where q.status in ('sent','viewed') and q.archived=0 and q.deleted=0 and q.expiry>=date('now','+5 hours')
       and q.sentAt<=unixepoch()-86400*coalesce(json_extract(q.branding,'$.reminderDays'),7)
-      and not exists(select 1 from quotation newer where newer.number=q.number and newer.revision>q.revision and newer.deleted=0)`),
+      and not exists(select 1 from quotation newer where newer.number=q.number and newer.revision>q.revision and newer.deleted=0)
+      and not exists(select 1 from connect_notification n where n.userId=u.id and n.key='quote-followup:'||q.id)
+      order by q.sentAt,q.id,u.id limit ?`).bind(batchSize),
   ]);
 }
 

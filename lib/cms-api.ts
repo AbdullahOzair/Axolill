@@ -15,6 +15,7 @@ import {
 } from "@/lib/api";
 import { getServerSession } from "@/lib/auth";
 import { withApiErrors } from "@/lib/http-security";
+import { isPublishedCmsUrl, publishedCmsJson } from "@/lib/published-cms";
 
 /**
  * Shared CRUD for the CMS tables (service, technology, portfolio_item,
@@ -45,8 +46,9 @@ export function collectionRoute<S extends z.ZodType>(opts: {
   /** Map a validated body to column values (fill defaults here). */
   toValues: (body: z.infer<S>) => Record<string, unknown>;
 }) {
-  async function GET() {
-    const session = await getServerSession();
+  async function GET(request: Request) {
+    const published = isPublishedCmsUrl(new URL(request.url));
+    const session = published ? null : await getServerSession();
     const isAdmin = session?.user?.role === "admin";
 
     const base = db().select().from(opts.table);
@@ -58,7 +60,8 @@ export function collectionRoute<S extends z.ZodType>(opts: {
           .where(eq(opts.table.published, true))
           .orderBy(asc(opts.table.order));
 
-    return json({ [opts.listKey]: rows });
+    const data = { [opts.listKey]: rows };
+    return published ? publishedCmsJson(data) : json(data);
   }
 
   async function POST(request: Request) {

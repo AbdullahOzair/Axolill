@@ -226,6 +226,7 @@ const EVENTS_ENDPOINT =
 
 export type CalendarEvent = {
   id: string;
+  status?: string;
   hangoutLink?: string;
   htmlLink?: string;
   conferenceData?: {
@@ -248,18 +249,21 @@ export async function createMeetEvent(opts: {
   end: Date;
   timeZone: string;
   attendeeEmails: string[];
-}): Promise<CalendarEvent> {
+  eventId?: string;
+}, request: typeof fetch = fetch): Promise<CalendarEvent> {
   const url = new URL(EVENTS_ENDPOINT);
   url.searchParams.set("conferenceDataVersion", "1");
   url.searchParams.set("sendUpdates", "all");
 
-  const res = await fetch(url, {
+  const res = await request(url, {
     method: "POST",
+    signal: AbortSignal.timeout(10_000),
     headers: {
       Authorization: `Bearer ${opts.accessToken}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
+      id: opts.eventId,
       summary: opts.summary,
       description: opts.description,
       start: { dateTime: opts.start.toISOString(), timeZone: opts.timeZone },
@@ -267,13 +271,25 @@ export async function createMeetEvent(opts: {
       attendees: opts.attendeeEmails.map((email) => ({ email })),
       conferenceData: {
         createRequest: {
-          requestId: crypto.randomUUID(),
+          requestId: opts.eventId ?? crypto.randomUUID(),
           conferenceSolutionKey: { type: "hangoutsMeet" },
         },
       },
     }),
   });
 
+  if (res.status === 409 && opts.eventId) {
+    void res.body?.cancel().catch(() => undefined);
+    const recovered = await request(`${EVENTS_ENDPOINT}/${encodeURIComponent(opts.eventId)}`, {
+      headers: { Authorization: `Bearer ${opts.accessToken}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!recovered.ok) {
+      void recovered.body?.cancel().catch(() => undefined);
+      throw new Error("Google did not return the existing event");
+    }
+    return (await recovered.json()) as CalendarEvent;
+  }
   if (!res.ok) {
     throw await googleError(res);
   }

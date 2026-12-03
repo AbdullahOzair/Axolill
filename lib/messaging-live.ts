@@ -1,4 +1,5 @@
 import { base64url, decode } from "./connect-push";
+import { adminMfaRequired } from "./admin-mfa";
 
 export type Identity = { id: string; session: string; role: "admin" | "client" };
 const encoder = new TextEncoder();
@@ -10,9 +11,11 @@ export async function messagingTicket(identity: Identity, secret: string) {
   return `${payload}.${base64url(new Uint8Array(signature))}`;
 }
 
-export async function validSession(db: D1Database, {id, session, role}: Identity) {
-  return Boolean(await db.prepare(`select 1 from session s join user u on u.id=s.userId
-    where s.id=? and s.userId=? and s.expiresAt>unixepoch() and u.role=?`).bind(session,id,role).first());
+export async function validSession(env: CloudflareEnv, {id, session, role}: Identity) {
+  return Boolean(await env.DB.prepare(`select 1 from session s join user u on u.id=s.userId
+    where s.id=? and s.userId=? and s.expiresAt>unixepoch() and u.role=?
+      and (?=0 or u.role!='admin' or (u.twoFactorEnabled=1 and s.adminMfaVerified=1))`)
+    .bind(session,id,role,Number(adminMfaRequired(env))).first());
 }
 
 export async function openMessagingSocket(request: Request, env: CloudflareEnv) {
