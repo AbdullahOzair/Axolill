@@ -3,7 +3,7 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { db } from "@/lib/api";
 import type { SessionUser } from "@/lib/api";
 import { desc, eq, and, isNull, sql } from "drizzle-orm";
-import { categoryKeys } from "./connect-model";
+import { categoryKeys, staffOnlyEvents } from "./connect-model";
 import { connectNotification } from "./db/schema";
 
 export const connectD1 = () => getCloudflareContext().env.DB;
@@ -34,13 +34,18 @@ export async function listConnect(userId: string, search: URLSearchParams) {
   return { notifications: page, next: rows.length>30 && last ? last.createdAt+":"+last.id : null, unread: await unreadCount(userId) };
 }
 
-export async function notificationDestination(notice: Pick<typeof connectNotification.$inferSelect,"entity"|"entityId">, actor: SessionUser) {
+export async function notificationDestination(notice: Pick<typeof connectNotification.$inferSelect,"entity"|"entityId"|"event">, actor: SessionUser) {
   const {entity,entityId} = notice;
   if (!pathId.test(entityId)) return null;
   const d1 = connectD1();
   const admin = actor.role === "admin";
+  if (!admin && staffOnlyEvents.some(event=>event===notice.event)) return null;
   const allowed = async (query: string) => Boolean(await d1.prepare(query).bind(entityId,actor.id,Number(admin)).first());
   const projectPath = (id: string, anchor = "") => "/portal?project="+encodeURIComponent(id)+anchor;
+  if (entity === "conversation") {
+    if (!await allowed(`select 1 from message_conversation c join user u on u.id=c.clientId and u.role='client' where c.id=? and (c.clientId=? or ?=1)`)) return null;
+    return `${admin ? "/admin" : "/portal"}/messages?conversation=${encodeURIComponent(entityId)}`;
+  }
   if (entity==="quotation") {
     if (!await allowed(`select 1 from quotation where id=? and deleted=0 and (?=clientId and archived=0 and sentAt is not null or ?=1)`)) return null;
     return admin ? "/admin/quotations/"+entityId : "/portal/quotations/"+entityId;
@@ -82,7 +87,7 @@ export async function markConnect(actor: string, action: string, id?: string) {
 
 export async function connectDevices(userId: string,current:string|null) {
   const {results} = await connectD1().prepare(`select d.id,d.label,d.browser,d.platform,d.active,d.createdAt,d.updatedAt,d.succeededAt,d.failedAt,d.sessionId is ? as current
-    from connect_device d join session s on s.id=d.sessionId and s.expiresAt>unixepoch()
+    from connect_device d join session s on s.id=d.sessionId and s.userId=d.userId
     where d.userId=? order by d.updatedAt desc`).bind(current,userId).all();
   return results;
 }

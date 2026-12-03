@@ -6,9 +6,8 @@ import { Button } from "@/components/ui/button";
 import { fetchJson } from "@/lib/use-api";
 import { categories, categoryKeys, type ConnectPreferences } from "@/lib/connect-model";
 import { connectChanged, ConnectHeading } from "./runtime";
+import { checkTestDelivery, enableDevice, endpoint, sendTestNotification, update, type Settings } from "./settings-api";
 
-const endpoint="/api/connect";
-const update=(payload:object)=>fetchJson(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
 const date=(stamp:number)=>new Date(stamp*1000).toLocaleString();
 const errorMessage=(error:unknown)=>error instanceof Error?error.message:"Please try again.";
 type Notice={id:string; title:string; body:string; event:string;category:keyof typeof categories;entity:string;entityId:string;createdAt:number;readAt:number|null};
@@ -34,6 +33,11 @@ export function ConnectCenter() {
     finally{if(!signal?.aborted)setLoading(false);}
   },[category,filter]);
   useEffect(()=>{const controller=new AbortController();void load(undefined,controller.signal);return()=>controller.abort();},[load]);
+  useEffect(()=>{
+    const refresh=()=>void load();
+    window.addEventListener("connect-notified",refresh);
+    return()=>window.removeEventListener("connect-notified",refresh);
+  },[load]);
   async function change(action:string,id?:string) {
     setBusy(true);setError("");
     try{await update({action,id});connectChanged();await load();}
@@ -73,15 +77,13 @@ export function ConnectCenter() {
   </ConnectHeading>;
 }
 
-type Device={id:string;label:string;browser:string;platform:string;active:number;current:number;createdAt:number;succeededAt:number|null;failedAt:number|null};
-type Settings={preferences:ConnectPreferences;devices:Device[];publicKey:string|null};
-const bytes=(key:string)=>Uint8Array.from(atob(key.replaceAll("-","+").replaceAll("_","/")),(char)=>char.charCodeAt(0));
 export function ConnectSettings() {
   const [settings,setSettings]=useState<Settings|null>(null);
   const [prefs,setPrefs]=useState<ConnectPreferences|null>(null);
   const [permission,setPermission]=useState("Checking browser support");
   const [label,setLabel]=useState("This device");
   const [status,setStatus]=useState("");
+  const [testId,setTestId]=useState<string|null>(null);
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
   const load=useCallback(async(reset=false)=>{
@@ -107,27 +109,10 @@ export function ConnectSettings() {
     await update({action:"preferences",config:prefs});await load();setStatus("Preferences saved.");
   });};
   async function enable() {
-    if(!settings?.publicKey || !("Notification" in window) || !("PushManager" in window) || !navigator.serviceWorker)
-      throw new Error("Push is unavailable on this browser or deployment.");
-    let access=Notification.permission;
-    if(access==="default")access=await Notification.requestPermission();
-    setPermission(access);
-    if(access!=="granted")throw new Error("Allow notifications in this browser or continue using the notification center.");
-    const worker=await navigator.serviceWorker.getRegistration("/");
-    if(!worker?.active)throw new Error("The app is still getting ready. Refresh and try again.");
-    const applicationServerKey=bytes(settings.publicKey);
-    let subscribed=await worker.pushManager.getSubscription();
-    const oldKey=subscribed?.options.applicationServerKey;
-    if(oldKey && (new Uint8Array(oldKey).length!==applicationServerKey.length ||
-      new Uint8Array(oldKey).some((byte,index)=>byte!==applicationServerKey[index]))) {
-      await subscribed?.unsubscribe();subscribed=null;
-    }
-    subscribed??=await worker.pushManager.subscribe({userVisibleOnly:true,applicationServerKey});
-    const payload=subscribed.toJSON();
-    const browser=/Edg/i.test(navigator.userAgent)?"Edge":/Chrome/i.test(navigator.userAgent)?"Chrome":/Firefox/i.test(navigator.userAgent)?"Firefox":/Safari/i.test(navigator.userAgent)?"Safari":"Browser";
-    const platform=/iPhone|iPad/i.test(navigator.userAgent)?"iOS or iPadOS":/Android/i.test(navigator.userAgent)?"Android":/Windows/i.test(navigator.userAgent)?"Windows":/Macintosh/i.test(navigator.userAgent)?"macOS":"Other";
-    await update({action:"device",subscription:{endpoint:payload.endpoint,p256dh:payload.keys?.p256dh,auth:payload.keys?.auth,label,browser,platform}});
-    await load(true);setStatus("Notifications enabled for this signed-in browser.");
+    try { await enableDevice(settings?.publicKey, label); }
+    finally { if ("Notification" in window) setPermission(Notification.permission); }
+    await load(true);
+    setStatus("Notifications enabled for this signed-in browser.");
   }
   return <ConnectHeading title="App and notifications">
     {error&&<p className="connect-card" role="alert">{error}</p>}
@@ -146,7 +131,7 @@ export function ConnectSettings() {
         <label><input type="checkbox" checked={prefs.sound} onChange={(event)=>change("sound",event.target.checked)}/>Allow notification sound when supported</label>
         <label><input type="checkbox" checked={prefs.sensitive} onChange={(event)=>change("sensitive",event.target.checked)}/>Show update titles on the lock screen</label>
         <fieldset className="connect-controls"><legend>Push categories</legend>{categoryKeys.map((key)=><label key={key}><input type="checkbox" checked={prefs.categories.includes(key)}
-          onChange={(event)=>change("categories",event.target.checked?[...prefs.categories,key]:prefs.categories.filter((category)=>category!==key))}/>{categories[key]}</label>)}</fieldset>
+          onChange={(event)=>change("categories",event.target.checked?[...prefs.categories,key]:prefs.categories.filter((category)=>category!==key))}/>{key==="requests"?"Leads and requests":categories[key]}</label>)}</fieldset>
         <label><input type="checkbox" checked={prefs.quiet} onChange={(event)=>change("quiet",event.target.checked)}/>Quiet hours</label>
         <div className="connect-controls"><label>From<input type="time" value={prefs.start} onChange={(event)=>change("start",event.target.value)}/></label>
           <label>Until<input type="time" value={prefs.end} onChange={(event)=>change("end",event.target.value)}/></label>
@@ -165,8 +150,8 @@ export function ConnectSettings() {
             <p>{device.browser} · {device.platform} · {device.active?"Active":"Inactive"}</p>
             {device.succeededAt&&<p>Last accepted by push service {date(device.succeededAt)}</p>}
             {device.failedAt&&(device.succeededAt??0)<device.failedAt&&<p>Last attempt failed {date(device.failedAt)}</p>}</div>
-            <div className="connect-actions">{device.current>0&&device.active>0&&<Button variant="outline" disabled={busy||!settings.preferences.enabled} onClick={()=>void run(async()=>{
-              await update({action:"test",id:device.id});setStatus("Test queued. Check this device for the notification.");connectChanged();
+            <div className="connect-actions">{device.current>0&&device.active>0&&<Button variant="outline" disabled={busy||!settings.preferences.enabled||permission!=="granted"||!settings.publicKey} onClick={()=>void run(async()=>{
+              await sendTestNotification(device.id,setStatus,setTestId);await load();connectChanged();
             })}>Send test</Button>}
               <Button variant="ghost" disabled={busy} onClick={()=>{if(window.confirm("Remove this device from your account?"))void run(async()=>{
                 await update({action:"remove",id:device.id});
@@ -174,7 +159,9 @@ export function ConnectSettings() {
                 await load();setStatus("Device removed.");
               });}}>Remove</Button></div>
           </div></li>)}</ul>:<p>Enable push on a browser to register it here.</p>}
-        <Button className="justify-self-start" variant="outline" disabled={busy} onClick={()=>void run(()=>load())}>Refresh delivery status</Button>
+        <Button className="justify-self-start" variant="outline" disabled={busy} onClick={()=>void run(async()=>{
+          await load();if(testId)await checkTestDelivery(testId,setStatus);
+        })}>Refresh delivery status</Button>
       </section>
     </>}
   </ConnectHeading>;

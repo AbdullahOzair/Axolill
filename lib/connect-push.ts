@@ -46,27 +46,124 @@ export async function encryptPush(recipient: string, authSecret: string, message
 }
 
 export async function vapidHeader(endpoint: string, publicKey: string, privateKey: string, subject: string, now = Date.now()) {
-  const key = decode(publicKey);
-  const scalar = decode(privateKey);
-  if (key.length !== 65 || key[0] !== 4 || scalar.length !== 32 || !/^(mailto:[^\s@]+@[^\s@]+|https:\/\/\S+)$/i.test(subject))
-    throw new Error("Invalid VAPID configuration");
-  const signing = await crypto.subtle.importKey("jwk", {
-    kty: "EC", crv: "P-256", x: base64url(key.slice(1, 33)), y: base64url(key.slice(33)), d: privateKey, ext: true,
-  }, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const signing = await signingKey(publicKey, privateKey, subject);
   const payload = base64url(text(JSON.stringify({ typ: "JWT", alg: "ES256" }))) + "." +
     base64url(text(JSON.stringify({ aud: new URL(endpoint).origin, exp: Math.floor(now / 1000) + 12 * 3600, sub: subject })));
   const signature = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, signing, text(payload)));
   return "vapid t=" + payload + "." + base64url(signature) + ", k=" + publicKey;
 }
-export async function sendPush(endpoint: string, p256dh: string, auth: string, data: { id:string; device:string },
-  config: { publicKey:string; privateKey:string; subject:string }, fetcher: typeof fetch = fetch) {
-  if (!allowedPushEndpoint(endpoint) || !validPushKeys(p256dh, auth)) return 410;
-  const [body, authorization] = await Promise.all([
-    encryptPush(p256dh, auth, JSON.stringify(data)), vapidHeader(endpoint, config.publicKey, config.privateKey, config.subject),
-  ]);
-  const response = await fetcher(endpoint, { method: "POST", redirect: "error", signal: AbortSignal.timeout(8000),
-    headers: { "Content-Type": "application/octet-stream", "Content-Encoding": "aes128gcm", Authorization: authorization,
-      TTL: "900", Urgency: "normal", Topic: data.id }, body });
-  await response.body?.cancel();
-  return response.status;
+
+async function importSigningKey(publicKey: string, privateKey: string, subject: string) {
+  const key = decode(publicKey);
+  const scalar = decode(privateKey);
+  if (key.length !== 65 || key[0] !== 4 || scalar.length !== 32 || base64url(key) !== publicKey ||
+      base64url(scalar) !== privateKey || !/^(mailto:[^\s@]+@[^\s@]+|https:\/\/\S+)$/i.test(subject))
+    throw new Error("Invalid VAPID configuration");
+  if (subject.startsWith("https:")) {
+    const url = new URL(subject);
+    if (url.username || url.password || url.hash || url.hostname === "localhost") throw new Error("Invalid VAPID configuration");
+  }
+  const signing = await crypto.subtle.importKey("jwk", {
+    kty: "EC", crv: "P-256", x: base64url(key.slice(1, 33)), y: base64url(key.slice(33)), d: privateKey, ext: true,
+  }, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const verification = await crypto.subtle.importKey("raw", key, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+  const challenge = text("Axonill Connect VAPID key check");
+  const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, signing, challenge);
+  if (!await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, verification, signature, challenge))
+    throw new Error("VAPID key pair does not match");
+  return signing;
+}
+
+let cachedSigning: { publicKey: string; privateKey: string; subject: string; key: CryptoKey } | undefined;
+export async function signingKey(publicKey: string, privateKey: string, subject: string) {
+  if (cachedSigning?.publicKey === publicKey && cachedSigning.privateKey === privateKey && cachedSigning.subject === subject)
+    return cachedSigning.key;
+  const key = await importSigningKey(publicKey, privateKey, subject);
+  cachedSigning = { publicKey, privateKey, subject, key };
+  return key;
+}
+
+export type PushEnvelope = { id:string; device:string; timestamp?:number; silent?:boolean; preview?:boolean; test?:boolean };
+type PushStage = "subscription" | "encryption" | "vapid" | "fetch";
+type PushFailure = { stage: PushStage; exception: string; message: string; stack: string[]; retryable: boolean };
+export type PushResult = {
+  status: number | null;
+  provider: string | null;
+  retryAfter?: number;
+  providerError?: string;
+  failure?: PushFailure;
+};
+
+function pushFailure(stage: PushStage, error: unknown): PushFailure {
+  const name = error instanceof Error ? error.name : "";
+  const exception = ["Error", "TypeError", "DataError", "OperationError", "NotSupportedError", "TimeoutError", "AbortError", "InvalidAccessError"].includes(name) ? name : "Error";
+  const detail = error instanceof Error ? error.message : "";
+  const message = stage === "fetch" && /invalid redirect value/i.test(detail) ? "Workers rejected the fetch redirect mode." :
+    exception === "TimeoutError" || exception === "AbortError" ? "The push transport timed out or was aborted." :
+    detail === "VAPID key pair does not match" ? detail : ({
+      subscription: "The stored subscription endpoint or key is invalid.",
+      encryption: "Web Crypto could not encrypt the push payload.",
+      vapid: "Web Crypto could not validate the VAPID configuration or sign the token.",
+      fetch: "The outbound push request failed before an HTTP response arrived.",
+    })[stage];
+  const stack = error instanceof Error ? (error.stack ?? "").split("\n").slice(1, 8)
+    .flatMap(frame => frame.match(/\bat\s+(?:async\s+)?(importSigningKey|vapidHeader|encryptPush|hkdf|sendPush|connectDispatch)\b/)?.[1] ?? []) : [];
+  return { stage, exception, message, stack, retryable: stage === "fetch" && !/invalid redirect value/i.test(detail) };
+}
+
+function retryAfter(value: string | null) {
+  if (!value) return undefined;
+  const seconds = /^\d+$/.test(value) ? Number(value) : Math.ceil((Date.parse(value) - Date.now()) / 1000);
+  return Number.isFinite(seconds) ? Math.min(172800, Math.max(0, seconds)) : undefined;
+}
+
+const providerReasons = new Set([
+  "BadJwtToken", "BadVapidPublicKey", "BadWebPushRequest", "VapidPkHashMismatch", "BadAuthorizationHeader", "BadTtl",
+  "BadUrgency", "BadTopic", "BadWebPushTopic", "PayloadTooLarge", "TooManyRequests", "Unregistered", "ExpiredToken",
+  "UNREGISTERED", "INVALID_ARGUMENT", "UNAUTHENTICATED", "PERMISSION_DENIED", "RESOURCE_EXHAUSTED", "UNAVAILABLE",
+  "SENDER_ID_MISMATCH", "THIRD_PARTY_AUTH_ERROR", "QUOTA_EXCEEDED", "NOT_FOUND", "INTERNAL",
+]);
+
+async function safeProviderError(response: Response) {
+  if (!response.body) return undefined;
+  const reader = response.body.getReader();
+  try {
+    if (response.ok || !response.headers.get("content-type")?.includes("json")) return undefined;
+    const buffer = new Uint8Array(4096);
+    let length = 0;
+    while (length < buffer.length) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value.length > buffer.length - length) return undefined;
+      buffer.set(value, length);
+      length += value.length;
+    }
+    const data = JSON.parse(new TextDecoder().decode(buffer.subarray(0, length)));
+    return [data?.reason, data?.error?.status, data?.error?.details?.[0]?.errorCode]
+      .find(reason => typeof reason === "string" && providerReasons.has(reason)) as string | undefined;
+  } catch { return undefined; }
+  finally { void reader.cancel().catch(() => undefined); }
+}
+
+export async function sendPush(endpoint: string, p256dh: string, auth: string, data: PushEnvelope,
+  config: { publicKey:string; privateKey:string; subject:string }, fetcher: typeof fetch = fetch): Promise<PushResult> {
+  let stage: PushStage = "subscription";
+  const provider = allowedPushEndpoint(endpoint) ? new URL(endpoint).hostname : null;
+  try {
+    if (!provider || !validPushKeys(p256dh, auth)) throw new Error("Invalid notification subscription");
+    stage = "encryption";
+    const body = await encryptPush(p256dh, auth, JSON.stringify(data));
+    stage = "vapid";
+    const authorization = await vapidHeader(endpoint, config.publicKey, config.privateKey, config.subject);
+    stage = "fetch";
+    // Workers rejects redirect: "error". Manual mode keeps credentials at the validated origin.
+    const response = await fetcher(endpoint, { method: "POST", redirect: "manual", signal: AbortSignal.timeout(8000),
+      headers: { "Content-Type": "application/octet-stream", "Content-Encoding": "aes128gcm", Authorization: authorization,
+        TTL: "900", Urgency: "high", Topic: data.id }, body });
+    const result: PushResult = { provider, status: response.status, retryAfter: retryAfter(response.headers.get("retry-after")) };
+    try { result.providerError = await safeProviderError(response); } catch { /* Preserve the received HTTP status. */ }
+    return result;
+  } catch (error) {
+    return { provider, status: null, failure: pushFailure(stage, error) };
+  }
 }

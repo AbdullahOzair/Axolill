@@ -10,6 +10,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { signOut } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
+import { useMobileSettingsVisibility } from "./mobile-settings-visibility";
+import { useMessaging } from "./messaging-live";
 
 export function ConnectAccountMenu({ area, name, email, image }: {
   area: "/admin" | "/portal";
@@ -19,6 +21,8 @@ export function ConnectAccountMenu({ area, name, email, image }: {
 }) {
   const [pending, setPending] = useState(false);
   const admin = area === "/admin";
+  const mobile = useMobileSettingsVisibility();
+  const { publicId } = useMessaging();
   const identity = name?.trim() || email?.split("@")[0] || "Account";
   const initials = identity.split(/[\s._-]+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
   const nameVisibility = admin ? "sm:block" : "xl:block";
@@ -51,6 +55,7 @@ export function ConnectAccountMenu({ area, name, email, image }: {
         <DropdownMenuLabel className="flex flex-col gap-0.5 py-2">
           <span className="truncate text-sm font-medium">{identity}</span>
           {email && <span className="truncate text-xs font-normal text-muted-foreground">{email}</span>}
+          {!admin && publicId && <span className="text-xs text-muted-foreground">Client ID {publicId}</span>}
         </DropdownMenuLabel>
       </DropdownMenuGroup>
       <DropdownMenuSeparator />
@@ -58,9 +63,9 @@ export function ConnectAccountMenu({ area, name, email, image }: {
         <DropdownMenuItem render={<Link href={area} />}>
           <LayoutDashboard className="size-4" />{admin ? "Dashboard" : "Client portal"}
         </DropdownMenuItem>
-        <DropdownMenuItem render={<Link href={`${area}/connect-settings`} />}>
+        {(admin || mobile) && <DropdownMenuItem render={<Link href={`${area}/connect-settings`} />}>
           <Settings className="size-4" />App Settings
-        </DropdownMenuItem>
+        </DropdownMenuItem>}
         <DropdownMenuItem render={<Link href="/" />}><ExternalLink className="size-4" />View site</DropdownMenuItem>
       </DropdownMenuGroup>
       <DropdownMenuSeparator />

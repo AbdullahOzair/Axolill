@@ -70,9 +70,9 @@ async function loadClients(): Promise<ClientsData> {
 
 /* ---------------------------------- view ---------------------------------- */
 
-export function ClientsView() {
+export function ClientsView({ initialClientId }: { initialClientId?: string } = {}) {
   const { data, error, loading, reload } = useLoader<ClientsData>(loadClients);
-  const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  const [selectedId, setSelectedId] = React.useState<string | null>(initialClientId ?? null);
 
   const clients = React.useMemo(() => data?.clients ?? [], [data]);
   const projects = React.useMemo(() => data?.projects ?? [], [data]);

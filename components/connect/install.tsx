@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { isAppleMobile } from "./settings-api";
 
 interface BrowserInstallPrompt extends Event {
   prompt(): Promise<void>;
@@ -37,8 +38,8 @@ export function useConnectInstallCapture() {
 }
 
 function installationHelp() {
-  const { userAgent, maxTouchPoints } = navigator;
-  if (/iPhone|iPad|iPod/i.test(userAgent) || (/Macintosh/i.test(userAgent) && maxTouchPoints > 1)) {
+  const { userAgent } = navigator;
+  if (isAppleMobile()) {
     return "Open this page in Safari. Tap Share, then Add to Home Screen. If shown, turn on Open as Web App before tapping Add.";
   }
   if (/Android/i.test(userAgent)) {
@@ -50,15 +51,20 @@ function installationHelp() {
   return "If your browser offers an install option, use its address bar or browser menu. You can also open this page in Chrome, Edge, or Safari on a supported device.";
 }
 
-export function InstallConnect() {
+export function InstallConnect({ settings = false }: { settings?: boolean }) {
   const [show, setShow] = useState(false);
   const [help, setHelp] = useState("");
   const [prompting, setPrompting] = useState(false);
+  const [standalone, setStandalone] = useState(false);
 
   useEffect(() => {
     const mode = window.matchMedia("(display-mode: standalone)");
     const ios = navigator as Navigator & { standalone?: boolean };
-    const read = () => setShow(!mode.matches && ios.standalone !== true && !installedInTab);
+    const read = () => {
+      const standalone = mode.matches || ios.standalone === true;
+      setStandalone(standalone);
+      setShow(!standalone && !installedInTab);
+    };
     read();
     mode.addEventListener("change", read);
     window.addEventListener(installedEvent, read);
@@ -89,13 +95,13 @@ export function InstallConnect() {
     }
   }
 
-  if (!show) return null;
+  if (!show) return settings && standalone ? <span className="text-sm font-medium text-brand-secondary dark:text-blue-400">App installed</span> : null;
   return <>
     <Button type="button" variant="outline" disabled={prompting} aria-label="Install Axonill Connect"
-      title="Install Axonill Connect" className="connect-header-install size-10 shrink-0 border-brand-secondary/30 text-foreground lg:w-auto lg:gap-2 lg:px-3"
+      title="Install Axonill Connect" className={settings ? "h-11 justify-self-start" : "connect-header-install size-10 shrink-0 border-brand-secondary/30 text-foreground lg:w-auto lg:gap-2 lg:px-3"}
       onClick={() => void install()}>
       <Download aria-hidden="true" className="size-[18px] text-brand-secondary dark:text-blue-400" />
-      <span className="hidden lg:inline">Install Axonill Connect</span>
+      {settings ? "Install App" : <span className="hidden lg:inline">Install Axonill Connect</span>}
     </Button>
     <Dialog open={Boolean(help)} onOpenChange={(open) => { if (!open) setHelp(""); }}>
       <DialogContent className="connect-dialog sm:max-w-md">

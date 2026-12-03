@@ -2,9 +2,11 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
-import { ClipboardList, FileText, FolderOpen, Home, Menu, Users } from "lucide-react";
+import { ClipboardList, FolderOpen, Home, Menu, MessageSquare, Users } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useConnectInstallCapture } from "./install";
+import { ChatBadge, MessagingProvider } from "./messaging-live";
+import { toast } from "sonner";
 import "./connect.css";
 
 export const connectChanged = () => window.dispatchEvent(new Event("connect-changed"));
@@ -78,42 +80,59 @@ export function ConnectRuntime({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!workspace) return;
     let alive = true;
+    let loading = false;
+    let initialized = false;
+    const seen = new Map<string, number>();
     async function refresh() {
-      if (document.hidden) return;
+      if (document.hidden || loading) return;
+      loading = true;
       try {
-        const response = await fetch("/api/connect?count=1", { cache: "no-store" });
+        const response = await fetch("/api/connect?count=1&recent=1", { cache: "no-store" });
         if (!alive) return;
-        const account = response.ok ? await response.json() as {unread:number;hasProjects:boolean} : null;
+        const account = response.ok ? await response.json() as {unread:number;hasProjects:boolean;recent?:{id:string;title:string;body:string;createdAt:number}[]} : null;
         if (!alive) return;
         const count=account?.unread??0;
         setAccount({ area: root, unread: count, hasProjects: Boolean(account?.hasProjects) });
+        if (account) {
+          for (const [id, timestamp] of seen) if (timestamp < Date.now()/1000-125) seen.delete(id);
+          for (const item of [...(account.recent ?? [])].reverse()) {
+            if (initialized && !seen.has(item.id) && /^[a-f0-9]{32}$/i.test(item.id)) {
+              toast(item.title, { id: `connect-${item.id}`, description:item.body, position:"top-right", duration:5000, closeButton:true,
+                action:{label:"Open",onClick:()=>window.location.assign(`/connect/open/${item.id}`)} });
+            }
+            seen.set(item.id,item.createdAt);
+          }
+          initialized = true;
+        }
         if (count) await navigator.setAppBadge?.(count);
         else await navigator.clearAppBadge?.();
-      } catch { /* Browser badges are optional. */ }
+      } catch { /* Browser badges are optional. */ } finally { loading=false; }
     }
     void refresh();
-    const timer = window.setInterval(refresh, 45000);
+    const timer = window.setInterval(refresh, 15000);
     document.addEventListener("visibilitychange", refresh);
     window.addEventListener("connect-changed", refresh);
+    window.addEventListener("connect-notified", refresh);
     document.body.classList.add("connect-workspace");
     return () => {
       alive = false;
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
       window.removeEventListener("connect-changed", refresh);
+      window.removeEventListener("connect-notified", refresh);
       document.body.classList.remove("connect-workspace");
     };
-  }, [workspace, path, root]);
+  }, [workspace, root]);
   const hasProjects = account?.area === "/portal" && account.hasProjects;
   const portalSection = (id: string) => `${path === "/portal" ? "" : "/portal"}#${id}`;
   const links = admin
     ? [{ label: "Home", url: root, icon: Home }, { label: "Clients", url: "/admin/clients", icon: Users }, { label: "Projects", url: "/admin/projects", icon: FolderOpen }]
-    : [{ label: "Home", url: root, icon: Home }, { label: hasProjects ? "Projects" : "Meetings", url: portalSection(hasProjects ? "connect-projects" : "connect-meetings"), icon: hasProjects ? FolderOpen : ClipboardList }, { label: "Requests", url: "/portal/requests", icon: ClipboardList }, { label: "Quotations", url: "/portal/quotations", icon: FileText }];
-  return <ConnectAccountContext.Provider value={workspace ? account : null}>
+    : [{ label: "Home", url: root, icon: Home }, { label: hasProjects ? "Projects" : "Meetings", url: portalSection(hasProjects ? "connect-projects" : "connect-meetings"), icon: hasProjects ? FolderOpen : ClipboardList }, { label: "Requests", url: "/portal/requests", icon: ClipboardList }, { label: "Messages", url: "/portal/messages", icon: MessageSquare }];
+  return <MessagingProvider enabled={workspace}><ConnectAccountContext.Provider value={workspace ? account : null}>
     {children}
     {workspace && <>
       <nav className="connect-bottom" aria-label="Workspace shortcuts">
-        {links.map(({ label, url, icon: Icon }) => <Link key={label} href={url} aria-current={url === path || (url !== root && path.startsWith(`${url}/`)) ? "page" : undefined}><Icon size={18} aria-hidden="true" />{label}</Link>)}
+        {links.map(({ label, url, icon: Icon }) => <Link key={label} href={url} aria-current={url === path || (url !== root && path.startsWith(`${url}/`)) ? "page" : undefined}><span className="relative"><Icon size={18} aria-hidden="true" />{label === "Messages" && <span className="absolute -top-2 left-3"><ChatBadge /></span>}</span>{label}</Link>)}
         <button type="button" onClick={() => setMore(true)} aria-expanded={more}><Menu size={18}/>More</button>
       </nav>
       <Dialog open={more} onOpenChange={setMore}>
@@ -123,6 +142,7 @@ export function ConnectRuntime({ children }: { children: ReactNode }) {
               : [["Project brief or progress","/portal"],["Start a new project request","/portal/requests/new"],["Quotations","/portal/quotations"],...(hasProjects ? [["Milestones",portalSection("connect-milestones")],["Files",portalSection("connect-files")],["Invoices",portalSection("connect-invoices")]] : []),["Meetings",portalSection("connect-meetings")],["Scheduling calendar","/portal/book"]])
               .map(([label,url]) =>
                 <Link key={label} href={url} onClick={() => setMore(false)}>{label}</Link>)}
+            {admin && <Link href={`${root}/messages`} onClick={() => setMore(false)}>Messages <ChatBadge /></Link>}
           </div>
         </DialogContent>
       </Dialog>
@@ -135,7 +155,7 @@ export function ConnectRuntime({ children }: { children: ReactNode }) {
           update?.postMessage("CONNECT_ACTIVATE");
         }}>Refresh</button><button onClick={() => setUpdate(null)}>Later</button></>}
     </aside>}
-  </ConnectAccountContext.Provider>;
+  </ConnectAccountContext.Provider></MessagingProvider>;
 }
 
 export function ConnectHeading({ title, children }: { title: string; children: ReactNode }) {

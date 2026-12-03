@@ -8,14 +8,16 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { cn } from "@/lib/utils";
 import { InstallConnect } from "./install";
 import { useConnectUnread } from "./runtime";
+import { useMobileSettingsVisibility } from "./mobile-settings-visibility";
 
 export function ConnectHeaderActions({ area }: { area: "/admin" | "/portal" }) {
   const path = usePathname();
   const unread = useConnectUnread(area);
+  const mobile = useMobileSettingsVisibility();
   const href = `${area}/alerts`;
   return <>
     <ThemeToggle className="size-10 shrink-0" />
-    <InstallConnect />
+    {!(area === "/portal" && path === "/portal/connect-settings" && mobile) && <InstallConnect />}
     <Link href={href} aria-current={path === href ? "page" : undefined}
       aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}
       className={cn(buttonVariants({ variant: "ghost", size: "icon" }),

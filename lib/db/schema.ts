@@ -1,4 +1,5 @@
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
+export * from "./messaging-schema";
 import type { z } from "zod";
 import type { QuoteInput, QuoteSettings, QuoteStatus, quotePresetSchema, quoteTemplateSchema } from "@/lib/quotations";
 import type { PublicQuote } from "@/lib/quotation-public";

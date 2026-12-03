@@ -2,7 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { allowedPushEndpoint, base64url, decode, encryptPush, sendPush, vapidHeader, validPushKeys } from "../lib/connect-push";
-import { defaultPreferences, inQuietHours, preferencesSchema } from "../lib/connect-model";
+import { clientPreferencesPatch, defaultPreferences, inQuietHours, preferencesSchema } from "../lib/connect-model";
+
+test("mobile settings accept partial preferences and keep scheduling fields out of the patch", () => {
+  assert.deepEqual(clientPreferencesPatch.parse({ quiet: true, categories: ["meetings", "meetings"] }), {
+    quiet: true, categories: ["meetings"],
+  });
+  assert.equal(clientPreferencesPatch.safeParse({ invoiceDays: 0 }).success, false);
+  assert.equal(clientPreferencesPatch.safeParse({ zone: "invalid-zone" }).success, false);
+});
 
 test("push only targets known vendors over HTTPS without credentials or redirects", () => {
   for(const url of ["https://fcm.googleapis.com/fcm/send/device","https://updates.push.services.mozilla.com/wpush/v2/token","https://web.push.apple.com/token","https://wns2-region.notify.windows.com/token"])assert.equal(allowedPushEndpoint(url),true,url);
@@ -47,8 +55,44 @@ test("aes128gcm body decrypts with the subscription's ECDH and auth secret", asy
   const vapid=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);
   const status=await sendPush("https://web.push.apple.com/token",base64url(publicKey),base64url(auth),{id:"a".repeat(32),device:"example-device"},
     {publicKey:base64url(new Uint8Array(await crypto.subtle.exportKey("raw",vapid.publicKey))),privateKey:(await crypto.subtle.exportKey("jwk",vapid.privateKey)).d!,subject:"mailto:test@example.com"},
-    async(_url,init)=>{assert.equal(init?.redirect,"error");assert.equal(new Headers(init?.headers).get("Content-Encoding"),"aes128gcm");return new Response(null,{status:410});});
-  assert.equal(status,410);
+    async(_url,init)=>{assert.equal(init?.redirect,"manual");assert.equal(new Headers(init?.headers).get("Content-Encoding"),"aes128gcm");return new Response(null,{status:410});});
+  assert.equal(status.status,410);
+});
+
+test("push keeps HTTP redirects and provider failures distinct from transport errors", async () => {
+  const recipient=await crypto.subtle.generateKey({name:"ECDH",namedCurve:"P-256"},true,["deriveBits"]);
+  const p256dh=base64url(new Uint8Array(await crypto.subtle.exportKey("raw",recipient.publicKey)));
+  const auth=base64url(crypto.getRandomValues(new Uint8Array(16)));
+  const vapid=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);
+  const config={publicKey:base64url(new Uint8Array(await crypto.subtle.exportKey("raw",vapid.publicKey))),
+    privateKey:(await crypto.subtle.exportKey("jwk",vapid.privateKey)).d!,subject:"mailto:test@example.com"};
+  const send=(fetcher:typeof fetch)=>sendPush("https://fcm.googleapis.com/fcm/send/private-fixture",p256dh,auth,
+    {id:"a".repeat(32),device:crypto.randomUUID()},config,fetcher);
+  let calls=0;
+  const redirect=await send(async(...[,init])=>{
+    calls++;
+    assert.equal(init?.redirect,"manual");
+    return new Response(null,{status:307,headers:{location:"https://example.invalid/private"}});
+  });
+  assert.equal(calls,1);
+  assert.equal(redirect.status,307);
+  const provider=await send(async()=>Response.json({error:{status:"RESOURCE_EXHAUSTED",message:"private-fixture"}},{
+    status:429,headers:{"retry-after":"300"},
+  }));
+  assert.equal(provider.retryAfter,300);
+  assert.equal(provider.providerError,"RESOURCE_EXHAUSTED");
+  const failure=await send(async()=>{throw new TypeError("Invalid redirect value: private-fixture");});
+  assert.equal(failure.status,null);
+  assert.equal(failure.failure?.stage,"fetch");
+  assert.equal(failure.failure?.exception,"TypeError");
+  assert.equal(failure.failure?.retryable,false);
+  assert.doesNotMatch(JSON.stringify({failure,provider,redirect}),/private-fixture/);
+  const mismatch=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);
+  const invalid=await sendPush("https://fcm.googleapis.com/fcm/send/private-fixture",p256dh,auth,
+    {id:"a".repeat(32),device:crypto.randomUUID()},
+    {...config,privateKey:(await crypto.subtle.exportKey("jwk",mismatch.privateKey)).d!},async()=>{assert.fail("Invalid VAPID must not send");});
+  assert.equal(invalid.failure?.stage,"vapid");
+  assert.equal(invalid.status,null);
 });
 
 test("quiet hours use the saved user zone and support overnight windows", () => {

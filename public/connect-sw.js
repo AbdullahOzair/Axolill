@@ -1,6 +1,6 @@
 // The shared Worker only stores this explicit public allowlist.
 const CACHE_PREFIX = "axonill-connect-public-";
-const CACHE = CACHE_PREFIX + "v2";
+const CACHE = CACHE_PREFIX + "v3";
 const OFFLINE = "/connect-offline.html";
 const ASSETS = [OFFLINE, "/icons/icon-192.png", "/icons/icon-512.png", "/icons/maskable-icon.png",
   "/icons/apple-touch-icon.png", "/icons/notification-badge.png"];
@@ -38,21 +38,33 @@ self.addEventListener("fetch", (event) => {
 });
 self.addEventListener("push", (event) => {
   event.waitUntil((async () => {
-    let id, device;
-    try { ({ id, device } = event.data.json()); } catch { return; }
+    let id, device, silent, timestamp, preview, test;
+    try { ({ id, device, silent, timestamp, preview, test } = event.data.json()); } catch { return; }
     if (!/^[a-f0-9]{32}$/i.test(id || "") || !/^[a-f0-9-]{36}$/i.test(device || "")) return;
-    const response = await fetch(local("/api/connect/push/" + device + "/" + id), {
-      cache: "no-store", credentials: "same-origin", redirect: "error",
-    }).catch(() => null);
-    if (!response?.ok) return;
-    const notice = await response.json();
-    const options = { body: notice.body, tag: "connect-" + id, icon: "/icons/icon-192.png",
-      badge: "/icons/notification-badge.png", data: { id } };
-    if (notice.silent) options.silent = true;
-    await self.registration.showNotification(notice.title, options);
+    // The encrypted envelope has no private text. An unavailable session or
+    // preview request must not prevent the browser from displaying the push.
+    let notice;
+    if (preview !== false) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 1500);
+      try {
+        const response = await fetch(local("/api/connect/push/" + device + "/" + id), {
+          cache: "no-store", credentials: "same-origin", redirect: "error", signal: controller.signal,
+        });
+        if (response.ok) notice = await response.json();
+      } catch { /* Use the generic text below. */ }
+      finally { clearTimeout(timer); }
+    }
+    const options = { body: notice?.body || (test === true ? "Test notification received." : "You have a new workspace update."),
+      tag: "connect-" + id, icon: "/icons/icon-192.png", badge: "/icons/notification-badge.png", data: { id },
+      timestamp: Number.isFinite(timestamp) && timestamp > 0 ? timestamp : Date.now(),
+    };
+    if ((notice?.silent ?? silent) === true) options.silent = true;
+    else options.vibrate = [120, 60, 120];
+    await self.registration.showNotification(notice?.title || "Axonill Connect", options);
     try {
-      if (notice.unread) await self.navigator.setAppBadge?.(notice.unread);
-      else await self.navigator.clearAppBadge?.();
+      if (notice?.unread > 0) await self.navigator.setAppBadge?.(notice.unread);
+      else if (notice?.unread === 0) await self.navigator.clearAppBadge?.();
     } catch { /* Optional browser API. */ }
   })());
 });
@@ -63,11 +75,13 @@ self.addEventListener("notificationclick", (event) => {
   const target = local("/connect/open/" + id).href;
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    const existing = windows.find((window) => /^\/(workspace|portal|admin|connect)(\/|$)/.test(local(window.url).pathname));
+    const existing = windows.find((window) => local(window.url).origin === self.location.origin && /^\/(workspace|portal|admin|connect)(\/|$)/.test(local(window.url).pathname));
     if (existing) {
-      // Keep any open form or upload intact. The app shows an Open action in that window.
-      await existing.focus();
-      existing.postMessage({ type: "CONNECT_OPEN", path: "/connect/open/" + id });
-    } else await self.clients.openWindow(target);
+      try {
+        const opened = await existing.navigate(target);
+        if (opened) { await opened.focus(); return; }
+      } catch { /* Open a new window if the existing one is no longer available. */ }
+    }
+    await self.clients.openWindow(target);
   })());
 });

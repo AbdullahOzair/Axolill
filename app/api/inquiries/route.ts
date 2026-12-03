@@ -1,4 +1,6 @@
 import { eq } from "drizzle-orm";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { connectDispatch } from "@/lib/connect-worker";
 
 import { badRequest, db, json, parseBody } from "@/lib/api";
 import { inquiry, inquiryActivity, inquiryEvent, inquiryService, lead } from "@/lib/db/schema";
@@ -94,5 +96,7 @@ export const POST = withApiErrors("POST /api/inquiries", async function POST(req
     if (duplicate) return duplicateKey();
     throw error;
   }
+  const { env, ctx } = getCloudflareContext();
+  ctx.waitUntil(connectDispatch(env).catch(() => console.error("connect_dispatch_failed")));
   return json({ reference }, 201);
 });

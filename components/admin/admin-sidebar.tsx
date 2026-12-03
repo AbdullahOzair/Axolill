@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { ChatBadge } from "@/components/connect/messaging-live";
 import { BrandMark } from "@/components/brand-mark";
 import {
   Sidebar,
@@ -74,6 +75,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     label: "Clients",
     items: [
       { href: "/admin/clients", label: "Clients", icon: Building2 },
+      { href: "/admin/messages", label: "Messages", icon: MessageSquareQuote },
       { href: "/admin/projects", label: "Projects", icon: FolderKanban },
       { href: "/admin/meetings", label: "Meetings", icon: CalendarDays },
     ],
@@ -293,7 +295,9 @@ function NavLink({
         )}
       >
         {label}
+        {!collapsed && item.href === "/admin/messages" && <span className="ml-2"><ChatBadge /></span>}
       </span>
+      {collapsed && item.href === "/admin/messages" && <span className="absolute -top-1 right-0"><ChatBadge /></span>}
     </Link>
   );
 

@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { connectDispatch } from "@/lib/connect-worker";
 
 import { badRequest, db, json, newId, parseBody, requireAdmin } from "@/lib/api";
 import { inquiry, lead } from "@/lib/db/schema";
@@ -40,6 +42,8 @@ export const POST = withApiErrors("POST /api/contact", async function POST(reque
 
   try {
     const [created] = await db().insert(lead).values(row).returning();
+    const { env, ctx } = getCloudflareContext();
+    ctx.waitUntil(connectDispatch(env).catch(() => console.error("connect_dispatch_failed")));
     return json({ lead: created }, 201);
   } catch {
     securityEvent("contact_write_failed");

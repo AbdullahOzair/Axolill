@@ -133,11 +133,25 @@ assert.doesNotMatch(JSON.stringify((await client(api+"/devices")).data),/fcm\.go
 await request(api,{session:second.session,method:"POST",body:{action:"device",subscription:{...(await devicePayload()),endpoint:device.endpoint}},expected:400});
 await request(api+"/push/"+deviceId+"/"+review.id,{session:second.session,expected:404});
 assert.equal((await client(api+"/push/"+deviceId+"/"+review.id)).data.title,"Axonill Connect");
+const testNotice=(await post({action:"test",id:deviceId},202)).data;
+assert.equal(testNotice.queued,true);
+assert.match(testNotice.id,/^[a-f0-9]{32}$/);
+assert.ok(["queued","attempting","retry","accepted","expired","failed","skipped"].includes(
+  (await client(api+"/test/"+testNotice.id)).data.state));
+await request(api+"/test/"+testNotice.id,{session:second.session,expected:404});
 await post({action:"read",id:review.id});
 await client(api+"/push/"+deviceId+"/"+review.id,{expected:404});
 await post({action:"remove",id:otherDevice});
 assert.equal((await client(api+"/devices")).data.devices.length,1);
 await post({action:"preferences",config:{...settings.preferences,enabled:false,quiet:true,zone:"Asia/Karachi"}});
+const updated = (await post({action:"client-preferences",config:{sensitive:true,categories:["messages","meetings"]}})).data.preferences;
+assert.equal(updated.quiet,true);
+assert.equal(updated.zone,"Asia/Karachi");
+assert.equal(updated.quotationDays,settings.preferences.quotationDays);
+assert.deepEqual(updated.categories,["messages","meetings"]);
+assert.equal((await client(api+"/devices")).data.preferences.sensitive,true);
+await post({action:"client-preferences",config:{invoiceDays:0}},400);
+await staff(api,{method:"POST",body:{action:"client-preferences",config:{sound:false}},expected:404});
 await client(api+"/push/"+deviceId+"/"+review.id,{expected:404});
 await post({action:"archive",id:review.id});
 assert.ok((await client(api+"?filter=archived")).data.notifications.some((item)=>item.id===review.id));

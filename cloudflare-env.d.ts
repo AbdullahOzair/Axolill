@@ -7,6 +7,7 @@
  */
 declare global {
   interface CloudflareEnv extends Cloudflare.Env {
+    MESSAGING_LIVE: DurableObjectNamespace;
     /**
      * Secrets — NOT in wrangler.jsonc (so they aren't committed), therefore not
      * picked up by `wrangler types`. Declared here manually.

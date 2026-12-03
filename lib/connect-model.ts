@@ -5,6 +5,9 @@ export const categories = {
   support: "Support", announcements: "Announcements",
 } as const;
 export const categoryKeys = Object.keys(categories) as (keyof typeof categories)[];
+export const staffOnlyEvents = ["inquiry_received", "inquiry_followup", "contact_received", "request_submitted", "request_file",
+  "quote_response", "quote_followup", "milestone_reviewed", "client_project_file", "meeting_requested"] as const;
+export const staffOnlyEventsSql = staffOnlyEvents.map(event => `'${event}'`).join(",");
 const hour = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 export const preferencesSchema = z.object({
   enabled: z.boolean(), categories: z.array(z.enum(categoryKeys)).max(categoryKeys.length).transform((values) => [...new Set(values)]),
@@ -16,6 +19,9 @@ export const preferencesSchema = z.object({
   meetingMinutes: z.number().int().min(0).max(2880), milestoneDays: z.number().int().min(0).max(30),
 });
 export type ConnectPreferences = z.output<typeof preferencesSchema>;
+export const clientPreferencesPatch = preferencesSchema.pick({
+  enabled: true, sound: true, sensitive: true, categories: true, quiet: true, start: true, end: true, zone: true,
+}).partial().strict();
 export const defaultPreferences: ConnectPreferences = {
   enabled: false, categories: categoryKeys, sound: true, sensitive: false, quiet: false,
   start: "22:00", end: "07:00", zone: "UTC", quotationDays: 3, invoiceDays: 3, meetingMinutes: 60, milestoneDays: 2,

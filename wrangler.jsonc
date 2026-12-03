@@ -5,8 +5,10 @@
   "account_id": "1a14c367c4e8ad130544b018e0722490",
   // Keep the .workers.dev subdomain active alongside the custom domain.
   "workers_dev": true,
-  // Built by `opennextjs-cloudflare build` — does not exist until you run it.
+  // The custom entry exports MessagingLive and imports the generated OpenNext Worker.
   "main": "connect-worker.ts",
+  "durable_objects": { "bindings": [{ "name": "MESSAGING_LIVE", "class_name": "MessagingLive" }] },
+  "migrations": [{ "tag": "axonill-messaging-v1", "new_sqlite_classes": ["MessagingLive"] }],
   "triggers": { "crons": ["* * * * *"] },
   // Keep the existing compatibility behavior during the adapter upgrade.
   "compatibility_date": "2026-07-08",

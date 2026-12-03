@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { PHASE_DEVELOPMENT_SERVER } from "next/constants";
 import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
 
 const nextConfig: NextConfig = {
@@ -46,6 +47,9 @@ const nextConfig: NextConfig = {
           { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
         ],
       },
+      ...["/portal/:path*", "/admin/:path*"].map(source=>({source,headers:[
+        { key:"Permissions-Policy", value:"camera=(), microphone=(self), geolocation=()" },
+      ]})),
       {
         source: "/api/quotations/share/:path*",
         headers: [
@@ -57,9 +61,10 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
-
-// Makes Cloudflare bindings (DB, FILES) and .dev.vars secrets available to
-// `next dev` through getCloudflareContext(). Without this, auth throws locally
-// because D1 only exists at request time on Cloudflare.
-initOpenNextCloudflareForDev();
+export default function config(phase: string): NextConfig {
+  // Next's development proxy supplies D1/R2 bindings. It cannot load the
+  // custom Worker's internal Durable Object. Preview messaging in Wrangler.
+  // Production builds need no proxy: OpenNext supplies bindings at runtime.
+  if (phase === PHASE_DEVELOPMENT_SERVER) void initOpenNextCloudflareForDev();
+  return nextConfig;
+}

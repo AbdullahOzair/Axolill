@@ -1,0 +1,81 @@
+.client-app-settings {
+  display: grid;
+  gap: .75rem;
+  width: min(calc(100% - 2rem), 34rem);
+  margin: 1rem auto 2rem;
+  color: var(--foreground);
+  font-family: var(--font-inter, system-ui), system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+.client-app-card {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: .875rem;
+  background: var(--card);
+}
+.client-app-title {
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  min-height: 44px;
+  padding: .75rem 1rem;
+  font-size: .875rem;
+  font-weight: 650;
+}
+.client-app-title svg { width: 1.125rem; height: 1.125rem; flex: none; color: var(--brand-secondary); }
+.dark .client-app-title svg { color: var(--accent-cyan); }
+.client-app-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  min-height: 44px;
+  border-top: 1px solid var(--border);
+  padding: .625rem 1rem;
+  font-size: .875rem;
+}
+.client-app-row strong { font-weight: 550; }
+.client-app-row small, .client-app-help { display: block; color: var(--muted-foreground); font-size: .75rem; }
+.client-app-help { padding: .5rem 1rem .75rem; }
+.client-app-switch {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 2.75rem;
+  height: 1.5rem;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--muted);
+  transition: background-color .18s ease;
+}
+.client-app-switch::after {
+  content: "";
+  position: absolute;
+  top: .1875rem;
+  left: .1875rem;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background: var(--muted-foreground);
+  transition: transform .18s ease;
+}
+.client-app-switch:checked { background: var(--brand-secondary); border-color: transparent; }
+.client-app-switch:checked::after { background: white; transform: translateX(1.25rem); }
+.client-app-switch[data-partial]::after { background: var(--brand-secondary); transform: translateX(.625rem); }
+.client-app-switch:disabled { opacity: .65; cursor: wait; }
+.client-app-switch:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+.client-app-settings input[type=time] {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--border);
+  border-radius: .5rem;
+  padding: .375rem .25rem;
+  background: var(--background);
+  font-size: 1rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .client-app-settings [data-slot=accordion-content] { animation: none; }
+  .client-app-switch, .client-app-switch::after { transition: none; }
+}

@@ -1,5 +1,19 @@
 # Axonill Connect
 
+## Mobile push delivery
+
+Message notifications previously skipped the entire account whenever one connected session was viewing the conversation. The push handler also required a live authenticated preview request before displaying any received notification. Either condition could keep an alert off a subscribed phone. Push delivery now operates per registered device. The encrypted payload carries the event ID, timestamp and display preferences. The service worker shows a generic alert even when a preview is unavailable, and any optional preview still requires authorization. Tapping an alert opens the protected destination through the existing login flow.
+
+An outbound push previously called Workers fetch with `redirect: "error"`. Workerd throws a `TypeError` before sending that request, and the old dispatcher logged the exception as status `0`. The transport now uses `redirect: "manual"` and treats any redirect response as a permanent failure.
+
+The Worker logs `connect_push_delivery` with the event type, delivery ID, attempt, stage, provider hostname, HTTP status and outcome. A null HTTP status indicates that no response arrived. Exception details and provider reasons are restricted to safe fields. `accepted` confirms that a Web Push provider accepted a request. Physical banner and Lock Screen display still depends on device settings and browser behavior. The authenticated settings endpoint verifies the Worker’s VAPID key pair and serves the same public key used for signing. Confirm the existing `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` bindings in the live Worker. Keep the existing key pair so installed subscriptions remain valid.
+
+After an authorized release, reopen the installed app, accept the offered app update if displayed, and use **App Settings → Send test notification**. Use **Check test status** or **Refresh delivery status** if the provider has yet to respond. Verify a client message, staff reply, and new website lead with the app open, in the background, closed, and with the screen locked. Test two devices on the same account while the chat is open on desktop. On iPhone and iPad, launch Axonill Connect from its Home Screen icon and allow notifications from inside the app. Check Focus, banners, Lock Screen alerts, and sound in device settings. [WebKit Home Screen push documentation](https://webkit.org/blog/13878/)
+
+The mobile push fix adds no D1 migration. Build with `npm.cmd run cf:build` and deploy with `npm.cmd run cf:deploy` after approval. If the target Worker has not yet received the earlier messaging schema, follow the messaging rollout guide before deployment.
+
+The local Cloudflare Worker workflow covers message notifications in both directions, including a conversation open on another device, and scheduled reminder deduplication. The dispatch regression test encrypts real Web Push requests against a simulated provider to verify multiple device delivery and expired subscription cleanup. Production provider acceptance and physical-device alerts need release verification.
+
 ## Repository inventory
 
 Axonill Connect runs inside Next.js 16.4.6 through OpenNext on the existing Cloudflare Worker. Better Auth, D1, Drizzle, R2, the current themes, and the public website are shared. The responsive client portal uses the dashboard and intake wizard from GitHub `main` at `8e29440` as its design baseline.
